@@ -1,336 +1,246 @@
-# Gloomy UI
+# Gloomy
 
-A modern, GPU-accelerated immediate-mode UI library for Rust, built on top of `wgpu` and `winit`. Gloomy provides a declarative, RON-based approach to building beautiful user interfaces with a focus on performance and flexibility.
+Gloomy is a GPU-rendered UI library for Rust, aimed at data-heavy desktop tools. It draws with `wgpu`, opens windows with `winit`, and describes the UI as a tree of `Widget` values that you build in Rust or load from RON files. Each frame you lay the tree out with `compute_layout` and draw it with `render_ui`. The same tree can be rendered offscreen to a PNG, which the test tooling uses.
 
-[![Rust](https://img.shields.io/badge/rust-1.70%2B-orange.svg)](https://www.rust-lang.org/)
-[![License](https://img.shields.io/badge/license-MIT%2FApache--2.0-blue.svg)](LICENSE)
+The library is in early development. The API changes between commits and nothing is published on crates.io yet.
 
-![Widget Showcase](snapshots/showcase.png)
+## Screenshots
 
-## ✨ Features
+| | |
+|---|---|
+| ![Widget set](snapshots/gallery-widgets.png) | ![Dashboard with KPI cards](snapshots/gallery-dashboard.png) |
+| ![DataGrid](snapshots/gallery-datagrid.png) | ![Flex and grid layout](snapshots/gallery-layout.png) |
+| ![Built-in dark theme](snapshots/gallery-theme-dark.png) | ![Built-in light theme](snapshots/gallery-theme-light.png) |
 
-- **🎨 Theming System** - Comprehensive theme support with semantic colors, global styles, and live theme switching
-- **📦 Declarative UI** - Define UIs using RON files or programmatically with a clean Rust API
-- **⚡ GPU-Accelerated** - Hardware-accelerated rendering using `wgpu` with SDF-based primitives
-- **🖼️ Rich Widgets** - Buttons, labels, inputs, checkboxes, sliders, dropdowns, and more
-- **📐 Flexible Layouts** - Flexbox-style layout engine with Row, Column, and Grid support
-- **🎯 Interactive** - Full mouse and keyboard input handling with focus management
-- **📜 Scrolling** - Scrollable containers with automatic overflow handling
-- **🎭 Advanced Styling** - Borders, shadows, gradients, corner radii (individual or uniform)
-- **🔤 Text Rendering** - TTF font support with multi-font capability
-- **🖼️ SVG Support** - Vector graphics rendering
-- **📏 Dividers** - Visual separators for horizontal and vertical layouts
-- **🎨 Custom Widgets** - Easy to extend with custom widget types
+The images are rendered headlessly by `examples/render_screenshots.rs`. To regenerate them into `snapshots/`, run:
 
-## 🚀 Quick Start
+```sh
+cargo run --example render_screenshots
+```
 
-### Installation
+It needs no display. On a machine without a GPU, wgpu uses a software Vulkan driver such as lavapipe if one is installed.
 
-Add Gloomy to your `Cargo.toml`:
+## Requirements
+
+- Rust 1.90 or newer. The workspace uses edition 2021, but the newest dependency versions that Cargo resolves today need more: `ordered-float` 5.5 (pulled in through `wgpu_text`) declares `rust-version = "1.90"`, and `image` 0.25.10 declares 1.88. `Cargo.lock` is not committed, so this follows the dependency releases. The code is built and tested with Rust 1.92.
+- A graphics backend that wgpu 0.20 supports (Vulkan, Metal, DX12 or OpenGL ES).
+
+## Quick start
+
+Gloomy is not on crates.io, so depend on the repository:
 
 ```toml
 [dependencies]
-gloomy-app = "0.1.0"
-gloomy-core = "0.1.0"
+gloomy-core = { git = "https://github.com/KRuskowski/gloomy" }
+gloomy-app = { git = "https://github.com/KRuskowski/gloomy" }
+anyhow = "1"
 ```
 
-### Hello World
+This is `examples/quickstart.rs`. Run it from a checkout with `cargo run --example quickstart`.
 
 ```rust
-use gloomy_app::GloomyApp;
-use gloomy_core::{Widget, layout::*, ui::*, Vec2, style::*};
+//! Smallest Gloomy app: a RON layout, laid out and drawn every frame.
+
+use gloomy_app::{compute_layout, parse_ui, render_ui, GloomyApp};
+
+const UI: &str = r#"
+Container(
+  padding: 24.0,
+  style: (background: Some((0.02, 0.02, 0.03, 1.0))),
+  layout: (direction: Column, spacing: 12.0),
+  children: [
+    Label(text: "Hello, Gloomy", size: 24.0),
+    Button(
+      text: "Click me",
+      action: "click",
+      width: Some(120.0),
+      height: Some(36.0),
+    ),
+  ],
+)
+"#;
 
 fn main() -> anyhow::Result<()> {
-    let mut ui = Widget::Container {
-        style: BoxStyle {
-            background: Some((0.12, 0.12, 0.12, 1.0)),
-            ..Default::default()
-        },
-        padding: 20.0,
-        layout: Layout {
-            direction: Direction::Column,
-            spacing: 10.0,
-            ..Default::default()
-        },
-        children: vec![
-            Widget::label("Hello, Gloomy!"),
-            Widget::Button {
-                text: "Click Me".to_string(),
-                action: "button_click".to_string(),
-                style: ButtonStyle {
-                    idle: BoxStyle {
-                        background: Some((0.3, 0.6, 1.0, 1.0)),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-        ],
-        ..Default::default()
-    };
-
-    GloomyApp::new()
-        .on_draw(move |win, ctx| {
-            let size = win.renderer.size();
-            compute_layout(&mut ui, 0.0, 0.0, size.x, size.y);
-            render_ui(&ui, &mut win.renderer, ctx.device, ctx.queue, None);
-        })
-        .run()
+  let mut ui = parse_ui(UI)?;
+  GloomyApp::new()
+    .with_title("Hello, Gloomy")
+    .on_draw(move |win, ctx| {
+      let size = win.renderer.size();
+      compute_layout(&mut ui, 0.0, 0.0, size.x, size.y);
+      render_ui(&ui, &mut win.renderer, ctx.device, ctx.queue, None, None);
+    })
+    .run()
 }
 ```
 
-## 📚 Examples
+`GloomyApp` also takes `on_cursor_move`, `on_mouse_input`, `on_scroll`, `on_keyboard_input` and `on_modifiers_changed` callbacks. Input is not routed to widgets automatically: the examples keep an `InteractionState`, update it from these callbacks, find the widget under the cursor with `hit_test`, and pass the state to `render_ui` for hover and pressed styling. `handle_interactions` applies clicks and drags to checkboxes, sliders, tabs and text inputs, and `handle_keyboard_event` cycles focus with Tab and passes key presses to the focused widget. `examples/basic_components.rs` shows the full loop.
 
-Gloomy comes with numerous examples demonstrating different features:
+## RON layouts
 
-### Running Examples
+A RON file holds one widget tree, using the same field names as the `Widget` enum. Load it with `load_ui(path)` or `parse_ui(text)`. Fields that are left out take their defaults, and unknown fields are ignored without an error, so a misspelled field silently has no effect.
 
-```bash
-# Theme switching demo
-cargo run --example theme_switcher
-
-# Divider widget showcase
-cargo run --example divider_demo
-
-# Basic widgets
-cargo run --example simple_starter
-
-# Border styles
-cargo run --example borders_showcase
-
-# Complete widget showcase
-cargo run --example widgets_ui
-
-# Grid layouts
-cargo run --example grid_ui
-
-# Scrollable content
-cargo run --example scroll_ui
+```ron
+Container(
+  padding: 16.0,
+  layout: (
+    direction: Grid(columns: 3),
+    template_columns: [Fr(2.0), Fr(1.0), Fr(1.0)],
+    spacing: 12.0,
+  ),
+  children: [
+    Label(text: "Spans two columns", col_span: 2),
+    Label(text: "Third column"),
+    Button(text: "Save", action: "save", grid_col: Some(2)),
+  ],
+)
 ```
 
-See the [examples/README.md](examples/README.md) for a complete list and descriptions.
+`examples/ui/` and `examples/assets/` contain larger layouts, and `tests/example_ron_files.rs` checks that they all load. `examples/ron_to_png.rs` renders any layout file to a PNG.
 
-## 🎨 Theming
+## Layout
 
-Gloomy includes a powerful theming system with semantic colors and global style defaults.
+Containers arrange their children according to `Layout`:
 
-### Using Themes
+- `direction`: `Row`, `Column` (the default), `Grid { columns }`, or `None`, which leaves children at the bounds you set.
+- `spacing`: the gap between children.
+- `align_items`: `Start`, `Center`, `End` or `Stretch` on the cross axis.
+- `justify_content`: `Start`, `Center`, `End`, `SpaceBetween` or `SpaceAround` on the main axis.
+- `template_columns`: for grids, a list of `Px(f32)`, `Fr(f32)` or `Auto` tracks.
+
+Children control their own size with `width`/`height` (fixed sizes, where the widget has them), `flex` (a share of the remaining space along the main axis), and, inside a grid, `grid_col`, `grid_row`, `col_span` and `row_span`. Containers add `padding` and can be `scrollable`, with the scroll offset kept in `InteractionState`. Widgets without a fixed size use an intrinsic size estimated from their content; for text this is an estimate from the character count, not a measurement. See the layout scene in the screenshots and `examples/grid_ui.rs`.
+
+## Styles and themes
+
+Colors are `(r, g, b, a)` tuples of `f32` in linear space; windows and offscreen images use an sRGB target, so values come out lighter than the same numbers read as sRGB.
+
+Containers, buttons, text inputs and list views are styled with `BoxStyle`, which has an optional background, a top-to-bottom gradient, a border, a drop shadow and per-corner radii. `ButtonStyle` holds one `BoxStyle` each for the idle, hover, active and disabled states plus a text color, and `TextInputStyle` has idle and focused boxes. Other widgets have their own style structs with plain color fields, such as `CheckboxStyle`, `SliderStyle` and `DataGridStyle`.
 
 ```rust
-use gloomy_core::{Theme, StyleContext};
+use gloomy_core::{BoxStyle, ButtonStyle};
 
-// Use preset themes
-let ctx = StyleContext::default(); // Dark theme + Modern style
-
-// Or load from RON files
-let theme = Theme::load("themes/dark.ron")?;
-let ctx = StyleContext::new(theme, GlobalStyle::default());
-
-// Switch themes at runtime
-ctx.set_theme(Theme::light());
+let card = BoxStyle::fill((0.03, 0.03, 0.04, 1.0))
+  .with_radius(8.0)
+  .with_border((0.1, 0.1, 0.12, 1.0), 1.0)
+  .with_shadow((0.0, 4.0), 12.0, (0.0, 0.0, 0.0, 0.5));
+let button = ButtonStyle {
+  idle: BoxStyle::fill((0.1, 0.3, 0.9, 1.0)).with_radius(6.0),
+  hover: BoxStyle::fill((0.15, 0.4, 1.0, 1.0)).with_radius(6.0),
+  ..Default::default()
+};
 ```
 
-### Built-in Themes
-
-- **Dark** - Modern dark theme (default)
-- **Light** - Clean light theme
-- **High Contrast** - Accessibility-focused high contrast theme
-
-### Style Presets
-
-- **Modern** - Smooth corners, subtle shadows
-- **Classic** - Sharp edges, no shadows
-- **Minimal** - Subtle, clean design
-
-## 📐 Layout System
-
-Gloomy uses a flexbox-inspired layout system:
+A `Theme` is a named palette of semantic colors: background, surface, primary, text, success, warning, error, border and so on. `Theme::dark()`, `Theme::light()` and `Theme::high_contrast()` are built in, and `Theme::load` reads one from RON (see `themes/`). Widgets do not read the theme on their own: an application looks colors up through a `StyleContext` and puts them into widget styles, as `examples/theme_switcher.rs` does. `gloomy_driver::apply_theme` recolors an existing widget tree from a theme in one pass.
 
 ```rust
-Layout {
-    direction: Direction::Column,  // or Row, Grid
-    spacing: 16.0,
-    align_items: Align::Center,
-    justify_content: Justify::SpaceBetween,
-    ..Default::default()
-}
+use gloomy_core::style::GlobalStyle;
+use gloomy_core::{StyleContext, Theme};
+
+let mut ctx = StyleContext::new(Theme::dark(), GlobalStyle::default());
+ctx.set_theme(Theme::load("themes/light.ron")?);
+let primary = ctx.get_theme_color_or("primary", (0.2, 0.5, 0.9, 1.0));
 ```
 
-### Grid Layouts
+More detail is in [docs/theming.md](docs/theming.md).
+
+## Widgets
+
+| Widget | Purpose |
+|---|---|
+| `Container` | Lays out children; optional style, padding and scrolling. |
+| `Label` | Text, with size, color, alignment and optional font. |
+| `Button` | Clickable box that reports its `action` string. |
+| `TextInput` | Single-line text field with optional validation rules. |
+| `NumberInput` | Numeric field with min, max, step and spinner buttons. |
+| `Autocomplete` | Text field with a list of suggestions. |
+| `DatePicker` | Date field with a calendar popup. |
+| `Checkbox` | Checked or unchecked box. |
+| `ToggleSwitch` | On/off switch. |
+| `RadioButton` | One option of a group. |
+| `Dropdown` | Selection from a list of options. |
+| `Slider` | Value in a range. |
+| `ProgressBar` | Progress in a range. |
+| `ListView` | Scrollable list with a selection. |
+| `Tree` | Expandable tree of nodes. |
+| `Tab` | Tab bar with one content widget per tab. |
+| `DataGrid` | Table over a `DataSource`, with sorting, selection, column widths and cell editing. |
+| `KpiCard` | Title, value and trend for a dashboard metric. |
+| `Scrollbar` | Scrollbar drawn from content size, viewport size and offset. |
+| `Divider` | Horizontal or vertical separator line. |
+| `Spacer` | Fixed or flexible empty space. |
+| `Image` | Raster image loaded from a file path. |
+| `Icon` | Texture registered with the renderer under a name. |
+
+Further pages: [widget overview](docs/widgets/overview.md), [Tab](docs/widgets/tab.md), [Tree](docs/widgets/tree.md), [DataGrid](docs/datagrid.md), [rich text markup](docs/rich_text.md).
+
+Text is drawn with `wgpu_text`. The renderer embeds Inter Regular as its default font; `GloomyRenderer::add_font` registers more fonts by name for widgets' `font` field. `svg_loader::load_svg_texture` rasterizes an SVG into a texture.
+
+## Headless rendering and testing
+
+`HeadlessRenderer` in `gloomy-core` renders a widget tree into an offscreen texture and returns an image or writes a PNG. It needs a wgpu adapter but no window or display server.
 
 ```rust
-Layout {
-    direction: Direction::Grid { columns: 3 },
-    template_columns: vec![1.0, 2.0, 1.0], // Proportional sizing
-    spacing: 10.0,
-    ..Default::default()
-}
+use gloomy_core::{load_ui, HeadlessConfig, HeadlessRenderer};
+
+let mut ui = load_ui("examples/ui/style_demo.ron")?;
+let mut renderer = HeadlessRenderer::new(HeadlessConfig {
+  width: 800,
+  height: 600,
+  ..Default::default()
+})?;
+renderer.save_screenshot(&mut ui, "style_demo.png", None, None)?;
 ```
 
-## 🎯 Widgets
+`gloomy-driver` builds on it for tests: `GloomyDriver` lays out a tree and simulates clicks, text entry and selection by widget id; `dump_layout` and `dump_text` inspect the result; and snapshot helpers compare renders against stored images. `examples/visual_test.rs` is a command-line front end for snapshot comparison. See [docs/testing.md](docs/testing.md).
 
-### Available Widgets
+## Examples
 
-- **Container** - Layout container with optional scrolling
-- **Label** - Text display
-- **Button** - Clickable button with hover/active states
-- **TextInput** - Single-line text input
-- **Checkbox** - Toggle checkbox
-- **Slider** - Value slider
-- **ToggleSwitch** - On/off switch
-- **RadioButton** - Radio button groups
-- **Dropdown** - Selection dropdown
-- **ProgressBar** - Progress indicator
-- **Image** - Raster image display
-- **Icon** - Icon rendering
-- **SVGImage** - Vector graphics
-- **Divider** - Visual separator
-- **DataGrid** - Feature-rich table with sorting, resizing, [Documentation](docs/datagrid.md)
+Run any example with `cargo run --example <name>`. A few starting points:
 
-### Widget Styling
+| Example | Shows |
+|---|---|
+| `quickstart` | The code above. |
+| `basic_components` | Input handling with buttons, a text input, a checkbox and a slider. |
+| `widgets_showcase` | Toggle switches, radio buttons, a dropdown and a progress bar. |
+| `theme_switcher` | Switching between the built-in themes at runtime. |
+| `simple_datagrid` | DataGrid with sorting, multi-selection and column resizing. |
+| `dashboard_demo` | KPI cards in a grid. |
+| `grid_ui` | A calculator keypad laid out as a grid from RON. |
+| `borders_showcase` | Gradients, borders and shadows. |
+| `headless_demo` | Rendering to a PNG without a window. |
+| `render_screenshots` | The screenshot gallery above. |
 
-All widgets support extensive styling options via their `style` field:
+[examples/README.md](examples/README.md) describes more of them. Windowed examples need a display; `headless_demo`, `ron_to_png`, `visual_test` and `render_screenshots` do not.
 
-```rust
-Widget::Button {
-    style: ButtonStyle {
-        idle: BoxStyle {
-            background: Some((0.3, 0.6, 1.0, 1.0)),
-            border: Some(Border {
-                width: 2.0,
-                color: (1.0, 1.0, 1.0, 0.3),
-                ..Default::default()
-            }),
-            corner_radii: [8.0; 4],
-            shadow: Some(Shadow {
-                offset: (0.0, 4.0),
-                blur: 8.0,
-                color: (0.0, 0.0, 0.0, 0.2),
-            }),
-            gradient: Some(Gradient {
-                start: (0.3, 0.6, 1.0, 1.0),
-                end: (0.2, 0.4, 0.8, 1.0),
-            }),
-            ..Default::default()
-        },
-        hover: BoxStyle {
-            background: Some((0.4, 0.7, 1.0, 1.0)),
-            corner_radii: [8.0; 4],
-            ..Default::default()
-        },
-        ..Default::default()
-    },
-    ..Default::default()
-}
+## Crate layout
+
+| Path | Contents |
+|---|---|
+| `crates/gloomy-core` | Widgets, layout engine, styles and themes, RON loading, the wgpu renderer (primitives, text, images) and headless rendering. |
+| `crates/gloomy-app` | `GloomyApp`: window creation, event loop and input callbacks over `winit`. Re-exports the most used `gloomy-core` items. |
+| `crates/gloomy-driver` | Test automation: simulated input, layout and text inspection, snapshot comparison and `apply_theme`. |
+| `crates/gloomy-designer` | An early visual editor binary (`cargo run -p gloomy-designer`): add, select and delete widgets from a palette and inspect their properties. It cannot save or load files yet. |
+| `examples/`, `tests/` | The examples and the integration tests, in the root `gloomy` package. |
+| `themes/` | Theme files for `Theme::load`. |
+| `docs/` | Design notes and widget documentation, starting with [docs/architecture.md](docs/architecture.md). |
+
+## Building and testing
+
+```sh
+cargo build --workspace --all-targets
+cargo test --workspace
 ```
 
-## 📂 Project Structure
+The repository's `rustfmt.toml` uses two-space indentation and a 79-column limit.
 
-```
-gloomy/
-├── crates/
-│   ├── gloomy-core/       # Core UI rendering and widgets
-│   ├── gloomy-app/        # Application framework and event loop
-│   └── gloomy-designer/   # Visual UI designer (in development)
-├── examples/              # Example applications
-├── themes/                # Theme configuration files
-├── styles/                # Style configuration files
-└── docs/                  # Documentation
-```
+## Known issues
 
-## 🏗️ Architecture
+- An auto-sized `Row` or `Column` reports the size of its largest child as its own, not the sum of its children, so nested auto-sized containers can overlap their neighbours. Giving them a fixed `width` or `height`, or `flex`, avoids it.
+- KPI cards in a centered row are drawn offset to the right (`examples/ui/showcase.ron`).
+- Text is not clipped to its container in headless renders (`text_clipping_demo`).
+- `Divider` widgets do not appear in `divider_demo`.
+- DataGrid cell text sits below the vertical center of its row.
+- The checkbox check mark is drawn as U+2713, which the embedded Inter font does not contain, so checked boxes show a placeholder glyph.
 
-Gloomy is built on a modular architecture:
+## License
 
-- **gloomy-core** - Core rendering, widgets, layout engine
-  - `primitives` - SDF-based shape rendering
-  - `text` - TTF text rendering via `wgpu-text`
-  - `widget` - Widget definitions and types
-  - `ui` - Rendering and interaction logic
-  - `layout_engine` - Flexbox-style layout computation
-  - `theme` - Theming system
-
-- **gloomy-app** - Application framework
-  - Window management via `winit`
-  - Event loop and input handling
-  - Callback-based API
-
-## 🛠️ Development
-
-### Building
-
-```bash
-# Build all crates
-cargo build
-
-# Build examples
-cargo build --examples
-
-# Run tests
-cargo test
-
-# Build documentation
-cargo doc --open
-```
-
-### Code Style
-
-Gloomy follows the Google Rust Style Guide:
-- 79 character line limit
-- Documentation comments above code
-- Doxygen-compliant docstrings using `///`
-
-### Unit Tests
-
-Tests are located in the `tests/` directory:
-
-```bash
-cargo test
-```
-
-## 📖 Documentation
-
-- **[Widget Overview](docs/widgets/overview.md)** - List of all available widgets
-  - [Tab Widget](docs/widgets/tab.md)
-  - [Tree Widget](docs/widgets/tree.md)
-  - [DataGrid Widget](docs/datagrid.md)
-- **[Theming System](docs/theming.md)** - Using themes and semantic colors
-- **[Rich Text](docs/rich_text.md)** - Text formatting guide
-- **[Testing](docs/testing.md)** - Testing strategies and `gloomy-driver`
-- [Architecture](docs/architecture.md) - Internal design
-- [Roadmap](docs/roadmap.md) - Future plans
-- [Examples README](examples/README.md) - Guide to examples
-
-## 🤝 Contributing
-
-Contributions are welcome! Please feel free to submit issues and pull requests.
-
-### Guidelines
-
-1. Follow the existing code style
-2. Add tests for new features
-3. Update documentation
-4. Run `cargo fmt` and `cargo clippy` before committing
-
-## 📄 License
-
-- MIT License ([LICENSE-MIT](LICENSE-MIT))
-
-at your option.
-
-## 🙏 Acknowledgments
-
-Built with:
-- [wgpu](https://github.com/gfx-rs/wgpu) - Modern GPU API
-- [winit](https://github.com/rust-windowing/winit) - Cross-platform windowing
-- [wgpu-text](https://github.com/grovesNL/wgpu_text) - Text rendering
-- [glam](https://github.com/bitshifter/glam-rs) - Math library
-- [serde](https://serde.rs/) - Serialization
-- [ron](https://github.com/ron-rs/ron) - RON format
-
----
-
-**Status**: Active Development 🚧
-
-Gloomy is under active development. The API may change between releases.
+MIT. See [LICENSE](LICENSE).

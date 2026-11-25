@@ -4,31 +4,44 @@ use crate::image_renderer::ImageRenderer;
 use crate::primitives::PrimitiveRenderer;
 use crate::text::TextRenderer;
 use crate::texture::Texture;
-use std::collections::HashMap;
 use glam::{Vec2, Vec4};
+use std::collections::HashMap;
 
 /// Default embedded font (Inter Regular).
 const DEFAULT_FONT: &[u8] = include_bytes!("fonts/Inter-Regular.ttf");
 
 // Inter font family (Variable fonts)
-const INTER_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/google/InterVariable.ttf");
-const INTER_ITALIC: &[u8] = include_bytes!("../../../assets/fonts/google/InterVariable-Italic.ttf");
+const INTER_REGULAR: &[u8] =
+  include_bytes!("../../../assets/fonts/google/InterVariable.ttf");
+const INTER_ITALIC: &[u8] =
+  include_bytes!("../../../assets/fonts/google/InterVariable-Italic.ttf");
 
 // Roboto font family variants for rich text support
-const ROBOTO_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/google/Roboto-Regular.ttf");
-const ROBOTO_BOLD: &[u8] = include_bytes!("../../../assets/fonts/google/Roboto-Bold.ttf");
-const ROBOTO_ITALIC: &[u8] = include_bytes!("../../../assets/fonts/google/Roboto-Italic.ttf");
-const ROBOTO_BOLD_ITALIC: &[u8] = include_bytes!("../../../assets/fonts/google/Roboto-BoldItalic.ttf");
+const ROBOTO_REGULAR: &[u8] =
+  include_bytes!("../../../assets/fonts/google/Roboto-Regular.ttf");
+const ROBOTO_BOLD: &[u8] =
+  include_bytes!("../../../assets/fonts/google/Roboto-Bold.ttf");
+const ROBOTO_ITALIC: &[u8] =
+  include_bytes!("../../../assets/fonts/google/Roboto-Italic.ttf");
+const ROBOTO_BOLD_ITALIC: &[u8] =
+  include_bytes!("../../../assets/fonts/google/Roboto-BoldItalic.ttf");
 
 // RobotoCondensed font family
-const ROBOTO_CONDENSED_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/google/RobotoCondensed-Regular.ttf");
-const ROBOTO_CONDENSED_BOLD: &[u8] = include_bytes!("../../../assets/fonts/google/RobotoCondensed-Bold.ttf");
-const ROBOTO_CONDENSED_ITALIC: &[u8] = include_bytes!("../../../assets/fonts/google/RobotoCondensed-Italic.ttf");
-const ROBOTO_CONDENSED_BOLD_ITALIC: &[u8] = include_bytes!("../../../assets/fonts/google/RobotoCondensed-BoldItalic.ttf");
+const ROBOTO_CONDENSED_REGULAR: &[u8] =
+  include_bytes!("../../../assets/fonts/google/RobotoCondensed-Regular.ttf");
+const ROBOTO_CONDENSED_BOLD: &[u8] =
+  include_bytes!("../../../assets/fonts/google/RobotoCondensed-Bold.ttf");
+const ROBOTO_CONDENSED_ITALIC: &[u8] =
+  include_bytes!("../../../assets/fonts/google/RobotoCondensed-Italic.ttf");
+const ROBOTO_CONDENSED_BOLD_ITALIC: &[u8] = include_bytes!(
+  "../../../assets/fonts/google/RobotoCondensed-BoldItalic.ttf"
+);
 
 // FiraMono font family
-const FIRA_MONO_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/fira/FiraMonoNerdFont_Regular.otf");
-const FIRA_MONO_BOLD: &[u8] = include_bytes!("../../../assets/fonts/fira/FiraMonoNerdFont_Bold.otf");
+const FIRA_MONO_REGULAR: &[u8] =
+  include_bytes!("../../../assets/fonts/fira/FiraMonoNerdFont_Regular.otf");
+const FIRA_MONO_BOLD: &[u8] =
+  include_bytes!("../../../assets/fonts/fira/FiraMonoNerdFont_Bold.otf");
 
 /// Main renderer managing GPU resources and render passes.
 pub struct GloomyRenderer {
@@ -61,8 +74,9 @@ impl GloomyRenderer {
     scale_factor: f32,
   ) -> Self {
     let primitives = PrimitiveRenderer::new(device, format, width, height);
-    let overlay_primitives = PrimitiveRenderer::new(device, format, width, height);
-    
+    let overlay_primitives =
+      PrimitiveRenderer::new(device, format, width, height);
+
     // Load all available font families (12 fonts total)
     let text = TextRenderer::new_with_all_families(
       device,
@@ -84,14 +98,9 @@ impl GloomyRenderer {
     );
 
     // Initial output text renderer for overlay (lightweight, default font only)
-    let overlay_text = TextRenderer::new(
-      device,
-      format,
-      width,
-      height,
-      DEFAULT_FONT,
-    );
-    
+    let overlay_text =
+      TextRenderer::new(device, format, width, height, DEFAULT_FONT);
+
     let images = ImageRenderer::new(device, format, width, height);
 
     Self {
@@ -118,9 +127,11 @@ impl GloomyRenderer {
     font_bytes: &[u8],
   ) -> Self {
     let primitives = PrimitiveRenderer::new(device, format, width, height);
-    let overlay_primitives = PrimitiveRenderer::new(device, format, width, height);
+    let overlay_primitives =
+      PrimitiveRenderer::new(device, format, width, height);
     let text = TextRenderer::new(device, format, width, height, font_bytes);
-    let overlay_text = TextRenderer::new(device, format, width, height, font_bytes);
+    let overlay_text =
+      TextRenderer::new(device, format, width, height, font_bytes);
     let images = ImageRenderer::new(device, format, width, height);
 
     Self {
@@ -139,12 +150,23 @@ impl GloomyRenderer {
 
   /// Registers a texture with a given name.
   pub fn register_texture(&mut self, name: String, texture: Texture) {
-      self.textures.insert(name, texture);
+    self.textures.insert(name, texture);
   }
 
   /// Handles viewport resize.
-  pub fn resize(&mut self, queue: &wgpu::Queue, width: u32, height: u32, scale_factor: f32) {
-    log::info!("GloomyRenderer::resize: {}x{} @ {}", width, height, scale_factor);
+  pub fn resize(
+    &mut self,
+    queue: &wgpu::Queue,
+    width: u32,
+    height: u32,
+    scale_factor: f32,
+  ) {
+    log::info!(
+      "GloomyRenderer::resize: {}x{} @ {}",
+      width,
+      height,
+      scale_factor
+    );
     self.width = width;
     self.height = height;
     self.scale_factor = scale_factor;
@@ -159,8 +181,8 @@ impl GloomyRenderer {
   /// Returns the current viewport size (Logical).
   pub fn size(&self) -> Vec2 {
     Vec2::new(
-        self.width as f32 / self.scale_factor, 
-        self.height as f32 / self.scale_factor
+      self.width as f32 / self.scale_factor,
+      self.height as f32 / self.scale_factor,
     )
   }
 
@@ -202,7 +224,16 @@ impl GloomyRenderer {
     color: Vec4,
     font_name: Option<&str>,
   ) {
-    self.text.draw(device, queue, text, pos, size, color, wgpu_text::glyph_brush::HorizontalAlign::Left, font_name);
+    self.text.draw(
+      device,
+      queue,
+      text,
+      pos,
+      size,
+      color,
+      wgpu_text::glyph_brush::HorizontalAlign::Left,
+      font_name,
+    );
   }
 
   /// Draws text at the specified position.
@@ -215,7 +246,16 @@ impl GloomyRenderer {
     size: f32,
     color: Vec4,
   ) {
-    self.text.draw(device, queue, text, pos, size, color, wgpu_text::glyph_brush::HorizontalAlign::Left, None);
+    self.text.draw(
+      device,
+      queue,
+      text,
+      pos,
+      size,
+      color,
+      wgpu_text::glyph_brush::HorizontalAlign::Left,
+      None,
+    );
   }
 
   /// Sets the clear color for the background.
@@ -259,21 +299,21 @@ impl GloomyRenderer {
 
     // Images pass (before text)
     {
-        let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("GloomyImagePass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
-        self.images.render(&mut rp);
+      let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("GloomyImagePass"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+          view,
+          resolve_target: None,
+          ops: wgpu::Operations {
+            load: wgpu::LoadOp::Load,
+            store: wgpu::StoreOp::Store,
+          },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+      });
+      self.images.render(&mut rp);
     }
     self.images.clear(); // Clear instance list after render
 
@@ -281,7 +321,7 @@ impl GloomyRenderer {
     // Text pass (now manages its own passes)
     // Text pass (now manages its own passes)
     self.text.render(encoder, view, device, queue);
-    
+
     // --- Overlay Primitives Pass ---
     {
       let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -300,28 +340,32 @@ impl GloomyRenderer {
       });
       self.overlay_primitives.render(&mut rp);
     }
-    
+
     // --- Overlay Text Pass ---
     self.overlay_text.render(encoder, view, device, queue);
   }
 
   /// Splits renderer to access main layers mutably.
-  pub fn split_mut(&mut self) -> (
-      &mut PrimitiveRenderer,
-      &mut TextRenderer,
-      &mut ImageRenderer,
-      &mut HashMap<String, Texture>,
+  pub fn split_mut(
+    &mut self,
+  ) -> (
+    &mut PrimitiveRenderer,
+    &mut TextRenderer,
+    &mut ImageRenderer,
+    &mut HashMap<String, Texture>,
   ) {
-      (
-          &mut self.primitives,
-          &mut self.text,
-          &mut self.images,
-          &mut self.textures,
-      )
+    (
+      &mut self.primitives,
+      &mut self.text,
+      &mut self.images,
+      &mut self.textures,
+    )
   }
 
   /// Splits renderer to access overlay layers mutably
-  pub fn split_overlay_mut(&mut self) -> (&mut PrimitiveRenderer, &mut TextRenderer) {
-      (&mut self.overlay_primitives, &mut self.overlay_text)
+  pub fn split_overlay_mut(
+    &mut self,
+  ) -> (&mut PrimitiveRenderer, &mut TextRenderer) {
+    (&mut self.overlay_primitives, &mut self.overlay_text)
   }
 }

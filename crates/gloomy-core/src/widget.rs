@@ -3,11 +3,14 @@
 //! Widgets can be deserialized from RON files for declarative UI layouts.
 
 use crate::layout::Layout;
-use std::cell::RefCell;
-use serde::{Deserialize, Serialize};
+use crate::style::{
+  Border, BorderStyle, BoxStyle, ButtonStyle, Gradient, ListViewStyle, Shadow,
+  TextInputStyle,
+};
 use crate::validation::ValidationRule;
 use chrono::NaiveDate;
-use crate::style::{BoxStyle, ButtonStyle, TextInputStyle, ListViewStyle, Shadow, Gradient, Border, BorderStyle};
+use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 
 /// RGBA color as tuple for serde.
 pub type Color = (f32, f32, f32, f32);
@@ -52,28 +55,28 @@ impl Default for Orientation {
 /// Stores inputs and results of the last layout calculation.
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct LayoutCache {
-    /// Input width constraint
-    pub input_width: f32,
-    /// Input height constraint
-    pub input_height: f32,
-    /// Parent x position (invalidation trigger)
-    pub parent_x: f32,
-    /// Parent y position (invalidation trigger)
-    pub parent_y: f32,
-    /// Resulting bounds
-    pub result_bounds: WidgetBounds,
-    /// Whether the cache is valid
-    pub valid: bool,
+  /// Input width constraint
+  pub input_width: f32,
+  /// Input height constraint
+  pub input_height: f32,
+  /// Parent x position (invalidation trigger)
+  pub parent_x: f32,
+  /// Parent y position (invalidation trigger)
+  pub parent_y: f32,
+  /// Resulting bounds
+  pub result_bounds: WidgetBounds,
+  /// Whether the cache is valid
+  pub valid: bool,
 }
 
 /// Architecture: Render Caching
 /// Stores a snapshot of the rendering commands produced by a widget tree.
 #[derive(Clone, Default)]
 pub struct RenderCache {
-    pub primitives: Option<crate::primitives::PrimitiveSnapshot>,
-    pub text: Option<crate::text::TextSnapshot>,
-    pub images: Option<crate::image_renderer::ImageSnapshot>,
-    pub base_offset: glam::Vec2,
+  pub primitives: Option<crate::primitives::PrimitiveSnapshot>,
+  pub text: Option<crate::text::TextSnapshot>,
+  pub images: Option<crate::image_renderer::ImageSnapshot>,
+  pub base_offset: glam::Vec2,
 }
 
 // Implement Debug manually if needed, or omit Debug for Snapshots if they are large/complex.
@@ -83,11 +86,11 @@ pub struct RenderCache {
 // ImageSnapshot I added Clone but maybe not Debug?
 // Let's implement non-derived Debug for RenderCache to be safe.
 impl std::fmt::Debug for RenderCache {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RenderCache")
-         .field("base_offset", &self.base_offset)
-         .finish_non_exhaustive()
-    }
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.debug_struct("RenderCache")
+      .field("base_offset", &self.base_offset)
+      .finish_non_exhaustive()
+  }
 }
 
 /// A UI widget that can be rendered.
@@ -232,69 +235,69 @@ pub enum Widget {
 
   /// List/Menu widget.
   ListView {
-      #[serde(default)]
-      id: String,
-      items: Vec<String>,
-      #[serde(default)]
-      selected_index: Option<usize>,
-      #[serde(default)]
-      style: ListViewStyle,
+    #[serde(default)]
+    id: String,
+    items: Vec<String>,
+    #[serde(default)]
+    selected_index: Option<usize>,
+    #[serde(default)]
+    style: ListViewStyle,
 
-      #[serde(default)]
-      bounds: WidgetBounds,
-      #[serde(default)]
-      width: Option<f32>,
-      #[serde(default)]
-      height: Option<f32>,
-      #[serde(default)]
-      layout: Layout,
-      #[serde(default)]
-      flex: f32,
-      #[serde(default)]
-      grid_col: Option<usize>,
-      #[serde(default)]
-      grid_row: Option<usize>,
-      #[serde(default = "default_span_one")]
-      col_span: usize,
-      #[serde(default = "default_span_one")]
-      row_span: usize,
+    #[serde(default)]
+    bounds: WidgetBounds,
+    #[serde(default)]
+    width: Option<f32>,
+    #[serde(default)]
+    height: Option<f32>,
+    #[serde(default)]
+    layout: Layout,
+    #[serde(default)]
+    flex: f32,
+    #[serde(default)]
+    grid_col: Option<usize>,
+    #[serde(default)]
+    grid_row: Option<usize>,
+    #[serde(default = "default_span_one")]
+    col_span: usize,
+    #[serde(default = "default_span_one")]
+    row_span: usize,
 
-      #[serde(skip)]
-      scroll_offset: f32,
+    #[serde(skip)]
+    scroll_offset: f32,
   },
 
   /// Tree Widget
   Tree {
-      #[serde(default)]
-      id: Option<String>,
-      #[serde(default)]
-      bounds: WidgetBounds,
-      
-      // Data
-      #[serde(default)]
-      root_nodes: Vec<crate::tree::TreeNode>,
-      
-      // State
-      #[serde(default)]
-      selected_id: Option<String>,
-      #[serde(default)]
-      expanded_ids: std::collections::HashSet<String>,
-      
-      // Style
-      #[serde(default)]
-      style: crate::tree::TreeStyle,
-      
-      // Layout
-      #[serde(default)]
-      flex: f32,
-      #[serde(default)]
-      grid_col: Option<usize>,
-      #[serde(default)]
-      grid_row: Option<usize>,
-      #[serde(default = "default_span_one")]
-      col_span: usize,
-      #[serde(default = "default_span_one")]
-      row_span: usize,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    bounds: WidgetBounds,
+
+    // Data
+    #[serde(default)]
+    root_nodes: Vec<crate::tree::TreeNode>,
+
+    // State
+    #[serde(default)]
+    selected_id: Option<String>,
+    #[serde(default)]
+    expanded_ids: std::collections::HashSet<String>,
+
+    // Style
+    #[serde(default)]
+    style: crate::tree::TreeStyle,
+
+    // Layout
+    #[serde(default)]
+    flex: f32,
+    #[serde(default)]
+    grid_col: Option<usize>,
+    #[serde(default)]
+    grid_row: Option<usize>,
+    #[serde(default = "default_span_one")]
+    col_span: usize,
+    #[serde(default = "default_span_one")]
+    row_span: usize,
   },
 
   /// Toggle switch widget.
@@ -604,70 +607,70 @@ pub enum Widget {
 
   /// Autocomplete dropdown input.
   Autocomplete {
-      id: String,
-      #[serde(default)]
-      value: String,
-      #[serde(default)]
-      placeholder: String,
-      #[serde(default)]
-      suggestions: Vec<String>,
-      #[serde(default = "default_max_visible")]
-      max_visible: usize,
-      #[serde(default)]
-      bounds: WidgetBounds,
-      #[serde(default)]
-      style: AutocompleteStyle,
-      #[serde(default)]
-      validation: Option<Vec<ValidationRule>>,
-      #[serde(default)]
-      width: f32,
-      #[serde(default)]
-      height: f32,
-      #[serde(default)]
-      flex: f32,
-      #[serde(default)]
-      grid_col: Option<usize>,
-      #[serde(default)]
-      grid_row: Option<usize>,
-      #[serde(default = "default_span_one")]
-      col_span: usize,
-      #[serde(default = "default_span_one")]
-      row_span: usize,
+    id: String,
+    #[serde(default)]
+    value: String,
+    #[serde(default)]
+    placeholder: String,
+    #[serde(default)]
+    suggestions: Vec<String>,
+    #[serde(default = "default_max_visible")]
+    max_visible: usize,
+    #[serde(default)]
+    bounds: WidgetBounds,
+    #[serde(default)]
+    style: AutocompleteStyle,
+    #[serde(default)]
+    validation: Option<Vec<ValidationRule>>,
+    #[serde(default)]
+    width: f32,
+    #[serde(default)]
+    height: f32,
+    #[serde(default)]
+    flex: f32,
+    #[serde(default)]
+    grid_col: Option<usize>,
+    #[serde(default)]
+    grid_row: Option<usize>,
+    #[serde(default = "default_span_one")]
+    col_span: usize,
+    #[serde(default = "default_span_one")]
+    row_span: usize,
   },
 
   /// Date picker widget with calendar dropdown.
   DatePicker {
-      id: String,
-      #[serde(default)]
-      value: Option<NaiveDate>,
-      #[serde(default)]
-      placeholder: String,
-      #[serde(default)]
-      min_date: Option<NaiveDate>,
-      #[serde(default)]
-      max_date: Option<NaiveDate>,
-      #[serde(default = "default_date_format")]
-      format: String,
-      #[serde(default)]
-      bounds: WidgetBounds,
-      #[serde(default)]
-      style: DatePickerStyle,
-      #[serde(default)]
-      validation: Option<Vec<ValidationRule>>,
-      #[serde(default)]
-      width: f32,
-      #[serde(default)]
-      height: f32,
-      #[serde(default)]
-      flex: f32,
-      #[serde(default)]
-      grid_col: Option<usize>,
-      #[serde(default)]
-      grid_row: Option<usize>,
-      #[serde(default = "default_span_one")]
-      col_span: usize,
-      #[serde(default = "default_span_one")]
-      row_span: usize,
+    id: String,
+    #[serde(default)]
+    value: Option<NaiveDate>,
+    #[serde(default)]
+    placeholder: String,
+    #[serde(default)]
+    min_date: Option<NaiveDate>,
+    #[serde(default)]
+    max_date: Option<NaiveDate>,
+    #[serde(default = "default_date_format")]
+    format: String,
+    #[serde(default)]
+    bounds: WidgetBounds,
+    #[serde(default)]
+    style: DatePickerStyle,
+    #[serde(default)]
+    validation: Option<Vec<ValidationRule>>,
+    #[serde(default)]
+    width: f32,
+    #[serde(default)]
+    height: f32,
+    #[serde(default)]
+    flex: f32,
+    #[serde(default)]
+    grid_col: Option<usize>,
+    #[serde(default)]
+    grid_row: Option<usize>,
+    #[serde(default = "default_span_one")]
+    col_span: usize,
+    #[serde(default = "default_span_one")]
+    row_span: usize,
   },
 
   /// Checkbox toggle.
@@ -766,73 +769,79 @@ pub enum Widget {
 /// Item representing a single tab.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TabItem {
-    /// Title shown on the tab header.
-    pub title: String,
-    /// Content widget displayed when the tab is selected.
-    pub content: Box<Widget>,
+  /// Title shown on the tab header.
+  pub title: String,
+  /// Content widget displayed when the tab is selected.
+  pub content: Box<Widget>,
 }
 
 /// Styling options for the Tab widget.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TabStyle {
-    /// Background color of the tab bar.
-    #[serde(default = "default_tab_background")]
-    pub background: Color,
-    /// Color of the selected tab header.
-    #[serde(default = "default_tab_selected")]
-    pub selected_color: Color,
-    /// Color of unselected tab headers.
-    #[serde(default = "default_tab_unselected")]
-    pub unselected_color: Color,
-    /// Optional border around the tab bar.
-    pub border: Option<Border>,
-    /// Optional shadow for the tab bar.
-    pub shadow: Option<Shadow>,
+  /// Background color of the tab bar.
+  #[serde(default = "default_tab_background")]
+  pub background: Color,
+  /// Color of the selected tab header.
+  #[serde(default = "default_tab_selected")]
+  pub selected_color: Color,
+  /// Color of unselected tab headers.
+  #[serde(default = "default_tab_unselected")]
+  pub unselected_color: Color,
+  /// Optional border around the tab bar.
+  pub border: Option<Border>,
+  /// Optional shadow for the tab bar.
+  pub shadow: Option<Shadow>,
 }
 
-fn default_tab_background() -> Color { (0.15, 0.15, 0.18, 1.0) }
-fn default_tab_selected() -> Color { (0.3, 0.6, 1.0, 1.0) }
-fn default_tab_unselected() -> Color { (0.5, 0.5, 0.5, 1.0) }
+fn default_tab_background() -> Color {
+  (0.15, 0.15, 0.18, 1.0)
+}
+fn default_tab_selected() -> Color {
+  (0.3, 0.6, 1.0, 1.0)
+}
+fn default_tab_unselected() -> Color {
+  (0.5, 0.5, 0.5, 1.0)
+}
 
 impl Default for TabStyle {
-    fn default() -> Self {
-        TabStyle {
-            background: default_tab_background(),
-            selected_color: default_tab_selected(),
-            unselected_color: default_tab_unselected(),
-            border: None,
-            shadow: None,
-        }
+  fn default() -> Self {
+    TabStyle {
+      background: default_tab_background(),
+      selected_color: default_tab_selected(),
+      unselected_color: default_tab_unselected(),
+      border: None,
+      shadow: None,
     }
+  }
 }
 
 impl Widget {
-    /// Convenience constructor for a Tab widget.
-    pub fn tab(
-        id: impl Into<String>,
-        tabs: Vec<TabItem>,
-        orientation: Orientation,
-        style: TabStyle,
-    ) -> Self {
-        Widget::Tab {
-            id: Some(id.into()),
-            tabs,
-            selected: 0,
-            orientation,
-            style,
-            bounds: WidgetBounds::default(),
-            width: None,
-            height: None,
-            layout: Layout::default(),
-            flex: 0.0,
-            grid_col: None,
-            grid_row: None,
-            col_span: 1,
-            row_span: 1,
-            layout_cache: None,
-            render_cache: RefCell::new(None),
-        }
+  /// Convenience constructor for a Tab widget.
+  pub fn tab(
+    id: impl Into<String>,
+    tabs: Vec<TabItem>,
+    orientation: Orientation,
+    style: TabStyle,
+  ) -> Self {
+    Widget::Tab {
+      id: Some(id.into()),
+      tabs,
+      selected: 0,
+      orientation,
+      style,
+      bounds: WidgetBounds::default(),
+      width: None,
+      height: None,
+      layout: Layout::default(),
+      flex: 0.0,
+      grid_col: None,
+      grid_row: None,
+      col_span: 1,
+      row_span: 1,
+      layout_cache: None,
+      render_cache: RefCell::new(None),
     }
+  }
 }
 
 fn default_font_size() -> f32 {
@@ -917,15 +926,17 @@ impl Widget {
   /// Explicitly invalidates the layout cache for this widget and its subtree.
   /// Should be called whenever the widget structure or style changes.
   pub fn mark_dirty(&mut self) {
-      if let Widget::Container { layout_cache, render_cache, children, .. } = self {
-          *layout_cache = None;
-          *render_cache.borrow_mut() = None;
-          for child in children {
-              child.mark_dirty();
-          }
+    if let Widget::Container { layout_cache, render_cache, children, .. } =
+      self
+    {
+      *layout_cache = None;
+      *render_cache.borrow_mut() = None;
+      for child in children {
+        child.mark_dirty();
       }
-      // For other widgets (leaves), there is no cache to clear, 
-      // but if we add caching to leaf nodes later, we'd clear it here.
+    }
+    // For other widgets (leaves), there is no cache to clear,
+    // but if we add caching to leaf nodes later, we'd clear it here.
   }
 
   /// Creates a new label widget.
@@ -950,99 +961,107 @@ impl Widget {
 
   /// Returns the bounds of the widget.
   pub fn bounds(&self) -> WidgetBounds {
-      match self {
-          Widget::Container { bounds, .. } => *bounds,
-          Widget::Button { bounds, .. } => *bounds,
-          Widget::TextInput { bounds, .. } => *bounds,
-          Widget::NumberInput { bounds, .. } => *bounds,
-          Widget::Autocomplete { bounds, .. } => *bounds,
-          Widget::DatePicker { bounds, .. } => *bounds,
-          Widget::Checkbox { bounds, .. } => *bounds,
-          Widget::Slider { bounds, .. } => *bounds,
-          Widget::Image { bounds, .. } => *bounds,
-          Widget::Icon { bounds, .. } => *bounds,
-          Widget::Label { x, y, width, height, .. } => WidgetBounds { x: *x, y: *y, width: *width, height: *height },
-          Widget::ToggleSwitch { bounds, .. } => *bounds,
-          Widget::ProgressBar { bounds, .. } => *bounds,
-          Widget::RadioButton { bounds, .. } => *bounds,
-          Widget::Dropdown { bounds, .. } => *bounds,
-          Widget::Spacer { .. } => WidgetBounds::default(),
-          Widget::Divider { bounds, .. } => *bounds,
-          Widget::Scrollbar { bounds, .. } => *bounds,
-          Widget::DataGrid { bounds, .. } => *bounds,
-          Widget::Tree { bounds, .. } => *bounds,
-          Widget::KpiCard { bounds, .. } => *bounds,
-          Widget::ListView { bounds, .. } => *bounds,
-          Widget::Tab { bounds, .. } => *bounds,
+    match self {
+      Widget::Container { bounds, .. } => *bounds,
+      Widget::Button { bounds, .. } => *bounds,
+      Widget::TextInput { bounds, .. } => *bounds,
+      Widget::NumberInput { bounds, .. } => *bounds,
+      Widget::Autocomplete { bounds, .. } => *bounds,
+      Widget::DatePicker { bounds, .. } => *bounds,
+      Widget::Checkbox { bounds, .. } => *bounds,
+      Widget::Slider { bounds, .. } => *bounds,
+      Widget::Image { bounds, .. } => *bounds,
+      Widget::Icon { bounds, .. } => *bounds,
+      Widget::Label { x, y, width, height, .. } => {
+        WidgetBounds { x: *x, y: *y, width: *width, height: *height }
       }
+      Widget::ToggleSwitch { bounds, .. } => *bounds,
+      Widget::ProgressBar { bounds, .. } => *bounds,
+      Widget::RadioButton { bounds, .. } => *bounds,
+      Widget::Dropdown { bounds, .. } => *bounds,
+      Widget::Spacer { .. } => WidgetBounds::default(),
+      Widget::Divider { bounds, .. } => *bounds,
+      Widget::Scrollbar { bounds, .. } => *bounds,
+      Widget::DataGrid { bounds, .. } => *bounds,
+      Widget::Tree { bounds, .. } => *bounds,
+      Widget::KpiCard { bounds, .. } => *bounds,
+      Widget::ListView { bounds, .. } => *bounds,
+      Widget::Tab { bounds, .. } => *bounds,
+    }
   }
 
   /// Returns the focusable ID of the widget if it is interactive.
   pub fn get_focusable_id(&self) -> Option<&str> {
-      match self {
-          Widget::Button { action, .. } => Some(action),
-          Widget::TextInput { id, .. } => Some(id),
-          Widget::NumberInput { id, .. } => Some(id),
-          Widget::Autocomplete { id, .. } => Some(id),
-          Widget::DatePicker { id, .. } => Some(id),
-          Widget::Checkbox { id, .. } => Some(id),
-          Widget::Slider { id, .. } => Some(id),
-          Widget::ToggleSwitch { id, .. } => Some(id),
-          Widget::RadioButton { group_id, value, .. } => Some(value), // Use value as ID for specific radio? Or group? Probably individual click target needs diff ID.
-          Widget::Dropdown { id, .. } => Some(id),
-          Widget::ListView { id, .. } => Some(id), 
-          Widget::Tab { id, .. } => id.as_deref(),
-          _ => None,
-      }
+    match self {
+      Widget::Button { action, .. } => Some(action),
+      Widget::TextInput { id, .. } => Some(id),
+      Widget::NumberInput { id, .. } => Some(id),
+      Widget::Autocomplete { id, .. } => Some(id),
+      Widget::DatePicker { id, .. } => Some(id),
+      Widget::Checkbox { id, .. } => Some(id),
+      Widget::Slider { id, .. } => Some(id),
+      Widget::ToggleSwitch { id, .. } => Some(id),
+      Widget::RadioButton { group_id, value, .. } => Some(value), // Use value as ID for specific radio? Or group? Probably individual click target needs diff ID.
+      Widget::Dropdown { id, .. } => Some(id),
+      Widget::ListView { id, .. } => Some(id),
+      Widget::Tab { id, .. } => id.as_deref(),
+      _ => None,
+    }
   }
 
   /// Validates the widget's current value against its rules.
   pub fn validate(&self) -> Vec<String> {
-      let mut errors = Vec::new();
-      match self {
-          Widget::TextInput { value, validation: Some(rules), .. } => {
-              for rule in rules {
-                  if let Err(e) = rule.validate(value) {
-                      errors.push(e);
-                  }
-              }
+    let mut errors = Vec::new();
+    match self {
+      Widget::TextInput { value, validation: Some(rules), .. } => {
+        for rule in rules {
+          if let Err(e) = rule.validate(value) {
+            errors.push(e);
           }
-          Widget::NumberInput { value, validation: Some(rules), .. } => {
-              let val_str = value.to_string();
-              for rule in rules {
-                  if let Err(e) = rule.validate(&val_str) {
-                      errors.push(e);
-                  }
-              }
-          }
-          Widget::Autocomplete { value, validation: Some(rules), .. } => {
-              for rule in rules {
-                  if let Err(e) = rule.validate(value) {
-                      errors.push(e);
-                  }
-              }
-          }
-          Widget::DatePicker { value, min_date, max_date, validation, .. } => {
-              if let Some(val) = value {
-                  if let Some(min) = min_date {
-                      if *val < *min { errors.push(format!("Date must be after {}", min)); }
-                  }
-                  if let Some(max) = max_date {
-                      if *val > *max { errors.push(format!("Date must be before {}", max)); }
-                  }
-              }
-              if let Some(rules) = validation {
-                  let val_str = value.map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default();
-                  for rule in rules {
-                       if let Err(e) = rule.validate(&val_str) {
-                           errors.push(e);
-                       }
-                  }
-              }
-          }
-          _ => {}
+        }
       }
-      errors
+      Widget::NumberInput { value, validation: Some(rules), .. } => {
+        let val_str = value.to_string();
+        for rule in rules {
+          if let Err(e) = rule.validate(&val_str) {
+            errors.push(e);
+          }
+        }
+      }
+      Widget::Autocomplete { value, validation: Some(rules), .. } => {
+        for rule in rules {
+          if let Err(e) = rule.validate(value) {
+            errors.push(e);
+          }
+        }
+      }
+      Widget::DatePicker { value, min_date, max_date, validation, .. } => {
+        if let Some(val) = value {
+          if let Some(min) = min_date {
+            if *val < *min {
+              errors.push(format!("Date must be after {}", min));
+            }
+          }
+          if let Some(max) = max_date {
+            if *val > *max {
+              errors.push(format!("Date must be before {}", max));
+            }
+          }
+        }
+        if let Some(rules) = validation {
+          let val_str = value
+            .map(|d| d.format("%Y-%m-%d").to_string())
+            .unwrap_or_default();
+          for rule in rules {
+            if let Err(e) = rule.validate(&val_str) {
+              errors.push(e);
+            }
+          }
+        }
+      }
+      _ => {}
+    }
+    errors
   }
 }
 
@@ -1051,192 +1070,192 @@ impl Widget {
 /// Style for NumberInput widget.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct NumberInputStyle {
-    #[serde(default)]
-    pub background: Option<Color>,
-    #[serde(default)]
-    pub background_focused: Option<Color>,
-    #[serde(default)]
-    pub border: Option<Border>,
-    #[serde(default)]
-    pub border_focused: Option<Border>,
-    #[serde(default = "default_text_color")]
-    pub text_color: Color,
-    #[serde(default = "default_spinner_color")]
-    pub spinner_color: Color,
-    #[serde(default = "default_spinner_hover_color")]
-    pub spinner_hover_color: Color,
-    #[serde(default)]
-    pub corner_radius: f32,
-    #[serde(default)]
-    pub font: Option<String>,
+  #[serde(default)]
+  pub background: Option<Color>,
+  #[serde(default)]
+  pub background_focused: Option<Color>,
+  #[serde(default)]
+  pub border: Option<Border>,
+  #[serde(default)]
+  pub border_focused: Option<Border>,
+  #[serde(default = "default_text_color")]
+  pub text_color: Color,
+  #[serde(default = "default_spinner_color")]
+  pub spinner_color: Color,
+  #[serde(default = "default_spinner_hover_color")]
+  pub spinner_hover_color: Color,
+  #[serde(default)]
+  pub corner_radius: f32,
+  #[serde(default)]
+  pub font: Option<String>,
 }
 
 impl Default for NumberInputStyle {
-    fn default() -> Self {
-        Self {
-            background: Some((0.15, 0.15, 0.18, 1.0)),
-            background_focused: Some((0.18, 0.18, 0.22, 1.0)),
-            border: Some(Border {
-                width: 1.0,
-                color: (0.3, 0.3, 0.35, 1.0),
-                ..Default::default()
-            }),
-            border_focused: Some(Border {
-                width: 1.0,
-                color: (0.4, 0.6, 1.0, 1.0),
-                ..Default::default()
-            }),
-            text_color: (0.9, 0.9, 0.9, 1.0),
-            spinner_color: (0.5, 0.5, 0.55, 1.0),
-            spinner_hover_color: (0.7, 0.7, 0.75, 1.0),
-            corner_radius: 4.0,
-            font: None,
-        }
+  fn default() -> Self {
+    Self {
+      background: Some((0.15, 0.15, 0.18, 1.0)),
+      background_focused: Some((0.18, 0.18, 0.22, 1.0)),
+      border: Some(Border {
+        width: 1.0,
+        color: (0.3, 0.3, 0.35, 1.0),
+        ..Default::default()
+      }),
+      border_focused: Some(Border {
+        width: 1.0,
+        color: (0.4, 0.6, 1.0, 1.0),
+        ..Default::default()
+      }),
+      text_color: (0.9, 0.9, 0.9, 1.0),
+      spinner_color: (0.5, 0.5, 0.55, 1.0),
+      spinner_hover_color: (0.7, 0.7, 0.75, 1.0),
+      corner_radius: 4.0,
+      font: None,
     }
+  }
 }
 
 /// Style for Autocomplete widget.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct AutocompleteStyle {
-    #[serde(default)]
-    pub background: Option<Color>,
-    #[serde(default)]
-    pub background_focused: Option<Color>,
-    #[serde(default)]
-    pub border: Option<Border>,
-    #[serde(default)]
-    pub border_focused: Option<Border>,
-    #[serde(default = "default_text_color")]
-    pub text_color: Color,
-    #[serde(default = "default_cursor_color")]
-    pub cursor_color: Color,
-    #[serde(default)]
-    pub corner_radius: f32,
-    #[serde(default)]
-    pub font: Option<String>,
-    #[serde(default)]
-    pub dropdown_background: Option<Color>,
-    #[serde(default)]
-    pub dropdown_border: Option<Border>,
-    #[serde(default = "default_text_color")]
-    pub dropdown_text_color: Color,
-    #[serde(default = "default_highlight_color")]
-    pub dropdown_highlight_color: Color,
+  #[serde(default)]
+  pub background: Option<Color>,
+  #[serde(default)]
+  pub background_focused: Option<Color>,
+  #[serde(default)]
+  pub border: Option<Border>,
+  #[serde(default)]
+  pub border_focused: Option<Border>,
+  #[serde(default = "default_text_color")]
+  pub text_color: Color,
+  #[serde(default = "default_cursor_color")]
+  pub cursor_color: Color,
+  #[serde(default)]
+  pub corner_radius: f32,
+  #[serde(default)]
+  pub font: Option<String>,
+  #[serde(default)]
+  pub dropdown_background: Option<Color>,
+  #[serde(default)]
+  pub dropdown_border: Option<Border>,
+  #[serde(default = "default_text_color")]
+  pub dropdown_text_color: Color,
+  #[serde(default = "default_highlight_color")]
+  pub dropdown_highlight_color: Color,
 }
 
 impl Default for AutocompleteStyle {
-    fn default() -> Self {
-        Self {
-            background: Some((0.15, 0.15, 0.18, 1.0)),
-            background_focused: Some((0.18, 0.18, 0.22, 1.0)),
-            border: Some(Border {
-                width: 1.0,
-                color: (0.3, 0.3, 0.35, 1.0),
-                ..Default::default()
-            }),
-            border_focused: Some(Border {
-                width: 1.0,
-                color: (0.4, 0.6, 1.0, 1.0),
-                ..Default::default()
-            }),
-            text_color: (0.9, 0.9, 0.9, 1.0),
-            cursor_color: (0.8, 0.8, 0.8, 1.0),
-            corner_radius: 4.0,
-            font: None,
-            dropdown_background: Some((0.12, 0.12, 0.15, 1.0)),
-            dropdown_border: Some(Border {
-                width: 1.0,
-                color: (0.25, 0.25, 0.3, 1.0),
-                ..Default::default()
-            }),
-            dropdown_text_color: (0.9, 0.9, 0.9, 1.0),
-            dropdown_highlight_color: (0.25, 0.35, 0.5, 1.0),
-        }
+  fn default() -> Self {
+    Self {
+      background: Some((0.15, 0.15, 0.18, 1.0)),
+      background_focused: Some((0.18, 0.18, 0.22, 1.0)),
+      border: Some(Border {
+        width: 1.0,
+        color: (0.3, 0.3, 0.35, 1.0),
+        ..Default::default()
+      }),
+      border_focused: Some(Border {
+        width: 1.0,
+        color: (0.4, 0.6, 1.0, 1.0),
+        ..Default::default()
+      }),
+      text_color: (0.9, 0.9, 0.9, 1.0),
+      cursor_color: (0.8, 0.8, 0.8, 1.0),
+      corner_radius: 4.0,
+      font: None,
+      dropdown_background: Some((0.12, 0.12, 0.15, 1.0)),
+      dropdown_border: Some(Border {
+        width: 1.0,
+        color: (0.25, 0.25, 0.3, 1.0),
+        ..Default::default()
+      }),
+      dropdown_text_color: (0.9, 0.9, 0.9, 1.0),
+      dropdown_highlight_color: (0.25, 0.35, 0.5, 1.0),
     }
+  }
 }
 
 /// Style for DatePicker widget.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct DatePickerStyle {
-    #[serde(default)]
-    pub background: Option<Color>,
-    #[serde(default)]
-    pub background_focused: Option<Color>,
-    #[serde(default)]
-    pub border: Option<Border>,
-    #[serde(default)]
-    pub border_focused: Option<Border>,
-    #[serde(default = "default_text_color")]
-    pub text_color: Color,
-    #[serde(default = "default_placeholder_color")]
-    pub placeholder_color: Color,
-    #[serde(default)]
-    pub corner_radius: f32,
-    #[serde(default)]
-    pub font: Option<String>,
-    // Calendar Popup Styles
-    #[serde(default)]
-    pub calendar_background: Option<Color>,
-    #[serde(default)]
-    pub calendar_border: Option<Border>,
-    #[serde(default = "default_text_color")]
-    pub day_text_color: Color,
-    #[serde(default = "default_highlight_color")]
-    pub selected_day_color: Color,
-    #[serde(default = "default_today_color")]
-    pub today_color: Color,
-    #[serde(default = "default_day_hover_color")]
-    pub day_hover_color: Color,
-    #[serde(default = "default_month_header_color")]
-    pub month_header_color: Color,
+  #[serde(default)]
+  pub background: Option<Color>,
+  #[serde(default)]
+  pub background_focused: Option<Color>,
+  #[serde(default)]
+  pub border: Option<Border>,
+  #[serde(default)]
+  pub border_focused: Option<Border>,
+  #[serde(default = "default_text_color")]
+  pub text_color: Color,
+  #[serde(default = "default_placeholder_color")]
+  pub placeholder_color: Color,
+  #[serde(default)]
+  pub corner_radius: f32,
+  #[serde(default)]
+  pub font: Option<String>,
+  // Calendar Popup Styles
+  #[serde(default)]
+  pub calendar_background: Option<Color>,
+  #[serde(default)]
+  pub calendar_border: Option<Border>,
+  #[serde(default = "default_text_color")]
+  pub day_text_color: Color,
+  #[serde(default = "default_highlight_color")]
+  pub selected_day_color: Color,
+  #[serde(default = "default_today_color")]
+  pub today_color: Color,
+  #[serde(default = "default_day_hover_color")]
+  pub day_hover_color: Color,
+  #[serde(default = "default_month_header_color")]
+  pub month_header_color: Color,
 }
 
 impl Default for DatePickerStyle {
-    fn default() -> Self {
-        Self {
-            background: Some((0.15, 0.15, 0.18, 1.0)),
-            background_focused: Some((0.18, 0.18, 0.22, 1.0)),
-            border: Some(Border {
-                width: 1.0,
-                color: (0.3, 0.3, 0.35, 1.0),
-                ..Default::default()
-            }),
-            border_focused: Some(Border {
-                width: 1.0,
-                color: (0.4, 0.6, 1.0, 1.0),
-                ..Default::default()
-            }),
-            text_color: (0.9, 0.9, 0.9, 1.0),
-            placeholder_color: default_placeholder_color(),
-            corner_radius: 4.0,
-            font: None,
-            calendar_background: Some((0.12, 0.12, 0.15, 1.0)),
-            calendar_border: Some(Border {
-                width: 1.0,
-                color: (0.25, 0.25, 0.3, 1.0),
-                ..Default::default()
-            }),
-            day_text_color: (0.9, 0.9, 0.9, 1.0),
-            selected_day_color: (0.25, 0.5, 0.8, 1.0),
-            today_color: default_today_color(),
-            day_hover_color: default_day_hover_color(),
-            month_header_color: default_month_header_color(),
-        }
+  fn default() -> Self {
+    Self {
+      background: Some((0.15, 0.15, 0.18, 1.0)),
+      background_focused: Some((0.18, 0.18, 0.22, 1.0)),
+      border: Some(Border {
+        width: 1.0,
+        color: (0.3, 0.3, 0.35, 1.0),
+        ..Default::default()
+      }),
+      border_focused: Some(Border {
+        width: 1.0,
+        color: (0.4, 0.6, 1.0, 1.0),
+        ..Default::default()
+      }),
+      text_color: (0.9, 0.9, 0.9, 1.0),
+      placeholder_color: default_placeholder_color(),
+      corner_radius: 4.0,
+      font: None,
+      calendar_background: Some((0.12, 0.12, 0.15, 1.0)),
+      calendar_border: Some(Border {
+        width: 1.0,
+        color: (0.25, 0.25, 0.3, 1.0),
+        ..Default::default()
+      }),
+      day_text_color: (0.9, 0.9, 0.9, 1.0),
+      selected_day_color: (0.25, 0.5, 0.8, 1.0),
+      today_color: default_today_color(),
+      day_hover_color: default_day_hover_color(),
+      month_header_color: default_month_header_color(),
     }
+  }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct CheckboxStyle {
-    #[serde(default = "default_checkbox_color")]
-    pub background: Color,
-    #[serde(default = "default_checkbox_checked")]
-    pub background_checked: Color,
-    #[serde(default = "default_checkmark_color")]
-    pub checkmark_color: Color,
-    #[serde(default)]
-    pub border: Option<Border>,
-    #[serde(default)]
-    pub corner_radius: f32,
+  #[serde(default = "default_checkbox_color")]
+  pub background: Color,
+  #[serde(default = "default_checkbox_checked")]
+  pub background_checked: Color,
+  #[serde(default = "default_checkmark_color")]
+  pub checkmark_color: Color,
+  #[serde(default)]
+  pub border: Option<Border>,
+  #[serde(default)]
+  pub corner_radius: f32,
 }
 
 impl Default for CheckboxStyle {
@@ -1253,18 +1272,18 @@ impl Default for CheckboxStyle {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct SliderStyle {
-    #[serde(default = "default_inactive_color")]
-    pub track_color: Color,
-    #[serde(default = "default_active_color")]
-    pub active_track_color: Color,
-    #[serde(default = "default_thumb_color")]
-    pub thumb_color: Color,
-    #[serde(default)]
-    pub thumb_border: Option<Border>,
-    #[serde(default)]
-    pub track_height: f32,
-    #[serde(default)]
-    pub thumb_radius: f32,
+  #[serde(default = "default_inactive_color")]
+  pub track_color: Color,
+  #[serde(default = "default_active_color")]
+  pub active_track_color: Color,
+  #[serde(default = "default_thumb_color")]
+  pub thumb_color: Color,
+  #[serde(default)]
+  pub thumb_border: Option<Border>,
+  #[serde(default)]
+  pub track_height: f32,
+  #[serde(default)]
+  pub thumb_radius: f32,
 }
 
 impl Default for SliderStyle {
@@ -1281,93 +1300,122 @@ impl Default for SliderStyle {
 }
 
 // Helpers for defaults
-fn default_text_color() -> Color { (0.9, 0.9, 0.95, 1.0) }
-fn default_placeholder_color() -> Color { (0.5, 0.5, 0.6, 1.0) }
-fn default_cursor_color() -> Color { (0.8, 0.8, 0.8, 1.0) }
-fn default_checkbox_checked() -> Color { (0.25, 0.47, 0.85, 1.0) }
-fn default_thumb_color() -> Color { (1.0, 1.0, 1.0, 1.0) }
-fn default_step() -> f64 { 1.0 }
-fn default_true() -> bool { true }
-fn default_spinner_color() -> Color { (0.5, 0.5, 0.55, 1.0) }
-fn default_spinner_hover_color() -> Color { (0.7, 0.7, 0.75, 1.0) }
-fn default_max_visible() -> usize { 5 }
-fn default_highlight_color() -> Color { (0.25, 0.35, 0.5, 1.0) }
-fn default_date_format() -> String { "%Y-%m-%d".to_string() }
-fn default_today_color() -> Color { (0.3, 0.5, 0.3, 1.0) }
-fn default_day_hover_color() -> Color { (0.2, 0.2, 0.25, 1.0) }
-fn default_month_header_color() -> Color { (0.8, 0.8, 0.85, 1.0) }
-
+fn default_text_color() -> Color {
+  (0.9, 0.9, 0.95, 1.0)
+}
+fn default_placeholder_color() -> Color {
+  (0.5, 0.5, 0.6, 1.0)
+}
+fn default_cursor_color() -> Color {
+  (0.8, 0.8, 0.8, 1.0)
+}
+fn default_checkbox_checked() -> Color {
+  (0.25, 0.47, 0.85, 1.0)
+}
+fn default_thumb_color() -> Color {
+  (1.0, 1.0, 1.0, 1.0)
+}
+fn default_step() -> f64 {
+  1.0
+}
+fn default_true() -> bool {
+  true
+}
+fn default_spinner_color() -> Color {
+  (0.5, 0.5, 0.55, 1.0)
+}
+fn default_spinner_hover_color() -> Color {
+  (0.7, 0.7, 0.75, 1.0)
+}
+fn default_max_visible() -> usize {
+  5
+}
+fn default_highlight_color() -> Color {
+  (0.25, 0.35, 0.5, 1.0)
+}
+fn default_date_format() -> String {
+  "%Y-%m-%d".to_string()
+}
+fn default_today_color() -> Color {
+  (0.3, 0.5, 0.3, 1.0)
+}
+fn default_day_hover_color() -> Color {
+  (0.2, 0.2, 0.25, 1.0)
+}
+fn default_month_header_color() -> Color {
+  (0.8, 0.8, 0.85, 1.0)
+}
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct ToggleSwitchStyle {
-    #[serde(default)]
-    pub track_color_on: Option<Color>,
-    #[serde(default)]
-    pub track_color_off: Option<Color>,
-    #[serde(default)]
-    pub thumb_color: Option<Color>,
-    #[serde(default)]
-    pub thumb_radius: f32,
-    #[serde(default)]
-    pub track_height: f32,
-    #[serde(default)]
-    pub width: f32,
+  #[serde(default)]
+  pub track_color_on: Option<Color>,
+  #[serde(default)]
+  pub track_color_off: Option<Color>,
+  #[serde(default)]
+  pub thumb_color: Option<Color>,
+  #[serde(default)]
+  pub thumb_radius: f32,
+  #[serde(default)]
+  pub track_height: f32,
+  #[serde(default)]
+  pub width: f32,
 }
 
 /// Style configuration for scrollbars.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub struct ScrollbarStyle {
-    pub track_color: Color,
-    pub thumb_color: Color,
-    pub thumb_hover_color: Color,
-    pub width: f32,
-    pub corner_radius: f32,
+  pub track_color: Color,
+  pub thumb_color: Color,
+  pub thumb_hover_color: Color,
+  pub width: f32,
+  pub corner_radius: f32,
 }
 
 impl Default for ScrollbarStyle {
-    fn default() -> Self {
-        Self {
-            track_color: (0.1, 0.1, 0.1, 1.0),
-            thumb_color: (0.3, 0.3, 0.3, 1.0),
-            thumb_hover_color: (0.4, 0.4, 0.4, 1.0),
-            width: 12.0,
-            corner_radius: 6.0,
-        }
+  fn default() -> Self {
+    Self {
+      track_color: (0.1, 0.1, 0.1, 1.0),
+      thumb_color: (0.3, 0.3, 0.3, 1.0),
+      thumb_hover_color: (0.4, 0.4, 0.4, 1.0),
+      width: 12.0,
+      corner_radius: 6.0,
     }
+  }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct ProgressBarStyle {
-    #[serde(default)]
-    pub background_color: Option<Color>,
-    #[serde(default)]
-    pub fill_color: Option<Color>,
-    #[serde(default)]
-    pub border: Option<Border>,
-    #[serde(default)]
-    pub corner_radius: f32,
+  #[serde(default)]
+  pub background_color: Option<Color>,
+  #[serde(default)]
+  pub fill_color: Option<Color>,
+  #[serde(default)]
+  pub border: Option<Border>,
+  #[serde(default)]
+  pub corner_radius: f32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct RadioButtonStyle {
-    #[serde(default)]
-    pub outer_color: Option<Color>,
-    #[serde(default)]
-    pub inner_color: Option<Color>,
-    #[serde(default)]
-    pub size: f32,
+  #[serde(default)]
+  pub outer_color: Option<Color>,
+  #[serde(default)]
+  pub inner_color: Option<Color>,
+  #[serde(default)]
+  pub size: f32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct DropdownStyle {
-    #[serde(default)]
-    pub background: Option<Color>,
-    #[serde(default)]
-    pub border: Option<Border>,
-    #[serde(default)]
-    pub corner_radius: f32,
-    #[serde(default)]
-    pub text_color: Option<Color>,
-    #[serde(default)]
-    pub font: Option<String>,
+  #[serde(default)]
+  pub background: Option<Color>,
+  #[serde(default)]
+  pub border: Option<Border>,
+  #[serde(default)]
+  pub corner_radius: f32,
+  #[serde(default)]
+  pub text_color: Option<Color>,
+  #[serde(default)]
+  pub font: Option<String>,
 }

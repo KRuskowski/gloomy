@@ -153,7 +153,10 @@ fn test_text_snapshot_unbounded_has_none_bounds() {
     None, // draw() path
   );
   let snap = TextSnapshot { pending: vec![item] };
-  assert_eq!(snap.pending[0].7, None, "draw() path must store None for bounds");
+  assert_eq!(
+    snap.pending[0].7, None,
+    "draw() path must store None for bounds"
+  );
 }
 
 #[test]

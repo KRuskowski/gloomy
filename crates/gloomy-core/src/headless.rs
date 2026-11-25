@@ -4,11 +4,11 @@
 //! a window or display server, renders widget trees to offscreen
 //! textures, and reads back pixel data as `image::RgbaImage`.
 
+use crate::data_source::DataProvider;
+use crate::interaction::InteractionState;
 use crate::renderer::GloomyRenderer;
 use crate::widget::Widget;
 use crate::{compute_layout, render_ui};
-use crate::data_source::DataProvider;
-use crate::interaction::InteractionState;
 
 /// Configuration for headless rendering.
 pub struct HeadlessConfig {
@@ -61,39 +61,36 @@ impl HeadlessRenderer {
 
     let adapter = pollster::block_on(async {
       // Try with requested fallback setting first.
-      let adapter = instance.request_adapter(
-        &wgpu::RequestAdapterOptions {
+      let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
           power_preference: wgpu::PowerPreference::default(),
           compatible_surface: None,
           force_fallback_adapter: config.force_fallback_adapter,
-        },
-      ).await;
+        })
+        .await;
       if adapter.is_some() || config.force_fallback_adapter {
         return adapter;
       }
       // If hardware failed and we didn't force fallback, try
       // software as a last resort.
-      instance.request_adapter(
-        &wgpu::RequestAdapterOptions {
+      instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
           power_preference: wgpu::PowerPreference::default(),
           compatible_surface: None,
           force_fallback_adapter: true,
-        },
-      ).await
-    }).ok_or_else(|| {
-      anyhow::anyhow!("No suitable GPU adapter found")
-    })?;
+        })
+        .await
+    })
+    .ok_or_else(|| anyhow::anyhow!("No suitable GPU adapter found"))?;
 
-    let (device, queue) = pollster::block_on(
-      adapter.request_device(
-        &wgpu::DeviceDescriptor {
-          label: Some("headless"),
-          required_features: wgpu::Features::empty(),
-          required_limits: wgpu::Limits::downlevel_defaults(),
-        },
-        None,
-      ),
-    )?;
+    let (device, queue) = pollster::block_on(adapter.request_device(
+      &wgpu::DeviceDescriptor {
+        label: Some("headless"),
+        required_features: wgpu::Features::empty(),
+        required_limits: wgpu::Limits::downlevel_defaults(),
+      },
+      None,
+    ))?;
 
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -122,12 +119,7 @@ impl HeadlessRenderer {
 
     // Initialize uniform buffers (screen_size etc.) that the
     // windowed path sets via the first resize event.
-    renderer.resize(
-      &queue,
-      config.width,
-      config.height,
-      config.scale_factor,
-    );
+    renderer.resize(&queue, config.width, config.height, config.scale_factor);
 
     Ok(Self {
       device,
@@ -186,21 +178,14 @@ impl HeadlessRenderer {
 
     self.renderer.prepare(&self.device, &self.queue);
 
-    let view = self.texture.create_view(
-      &wgpu::TextureViewDescriptor::default(),
-    );
-    let mut encoder = self.device.create_command_encoder(
-      &wgpu::CommandEncoderDescriptor {
+    let view =
+      self.texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut encoder =
+      self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("headless_render"),
-      },
-    );
+      });
 
-    self.renderer.render(
-      &mut encoder,
-      &view,
-      &self.device,
-      &self.queue,
-    );
+    self.renderer.render(&mut encoder, &view, &self.device, &self.queue);
 
     self.readback(encoder)
   }
@@ -213,9 +198,7 @@ impl HeadlessRenderer {
     interaction: Option<&InteractionState>,
     data_provider: Option<&dyn DataProvider>,
   ) -> anyhow::Result<()> {
-    let img = self.render_to_image(
-      widget, interaction, data_provider,
-    )?;
+    let img = self.render_to_image(widget, interaction, data_provider)?;
     img.save(path)?;
     Ok(())
   }
@@ -233,8 +216,7 @@ impl HeadlessRenderer {
     let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
       label: Some("readback"),
       size: (padded_bytes_per_row * self.height) as u64,
-      usage: wgpu::BufferUsages::COPY_DST
-        | wgpu::BufferUsages::MAP_READ,
+      usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
       mapped_at_creation: false,
     });
 
@@ -291,22 +273,17 @@ impl HeadlessRenderer {
     self.height = height;
 
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    self.texture =
-      self.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("headless_target"),
-        size: wgpu::Extent3d {
-          width,
-          height,
-          depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-          | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-      });
+    self.texture = self.device.create_texture(&wgpu::TextureDescriptor {
+      label: Some("headless_target"),
+      size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+      mip_level_count: 1,
+      sample_count: 1,
+      dimension: wgpu::TextureDimension::D2,
+      format,
+      usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+        | wgpu::TextureUsages::COPY_SRC,
+      view_formats: &[],
+    });
 
     self.renderer.resize(
       &self.queue,

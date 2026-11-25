@@ -1,7 +1,7 @@
 //! Layout engine for recalculating widget bounds.
 
 use crate::layout::{Align, Direction, Justify, TrackSize};
-use crate::widget::{Widget, Orientation};
+use crate::widget::{Orientation, Widget};
 
 /// Computes the layout for a widget tree.
 pub fn compute_layout(
@@ -20,21 +20,21 @@ pub fn compute_layout(
       layout_cache,
       ..
     } => {
-        // --- LAYOUT CACHING START ---
-        // Check if we can skip layout calculation
-        if let Some(cache) = layout_cache {
-            if cache.valid && 
-               (cache.input_width - _parent_width).abs() < 0.001 &&
-               (cache.input_height - _parent_height).abs() < 0.001 &&
-               (cache.parent_x - _parent_x).abs() < 0.001 &&
-               (cache.parent_y - _parent_y).abs() < 0.001 {
-                   
-                   // Cache Hit! Restore bounds and skip recursion.
-                   *bounds = cache.result_bounds;
-                   return;
-            }
+      // --- LAYOUT CACHING START ---
+      // Check if we can skip layout calculation
+      if let Some(cache) = layout_cache {
+        if cache.valid
+          && (cache.input_width - _parent_width).abs() < 0.001
+          && (cache.input_height - _parent_height).abs() < 0.001
+          && (cache.parent_x - _parent_x).abs() < 0.001
+          && (cache.parent_y - _parent_y).abs() < 0.001
+        {
+          // Cache Hit! Restore bounds and skip recursion.
+          *bounds = cache.result_bounds;
+          return;
         }
-        // --- LAYOUT CACHING END ---
+      }
+      // --- LAYOUT CACHING END ---
 
       // Effective content area
       let content_width = (bounds.width - *padding * 2.0).max(0.0);
@@ -64,11 +64,8 @@ pub fn compute_layout(
             count += 1;
           }
 
-          let spacing_total = if count > 1 {
-            (count - 1) as f32 * layout.spacing
-          } else {
-            0.0
-          };
+          let spacing_total =
+            if count > 1 { (count - 1) as f32 * layout.spacing } else { 0.0 };
 
           // Available space for flex items
           let main_axis_size = match layout.direction {
@@ -97,7 +94,9 @@ pub fn compute_layout(
           // Space between step
           let step_extra = if total_flex == 0.0 && count > 1 {
             match layout.justify_content {
-              Justify::SpaceBetween => available_flex_space / (count - 1) as f32,
+              Justify::SpaceBetween => {
+                available_flex_space / (count - 1) as f32
+              }
               Justify::SpaceAround => available_flex_space / count as f32,
               _ => 0.0,
             }
@@ -134,13 +133,11 @@ pub fn compute_layout(
             };
 
             match layout.align_items {
-              Align::Stretch => {
-                match layout.direction {
-                  Direction::Row => child_h = cross_axis_size,
-                  Direction::Column => child_w = cross_axis_size,
-                  _ => {}
-                }
-              }
+              Align::Stretch => match layout.direction {
+                Direction::Row => child_h = cross_axis_size,
+                Direction::Column => child_w = cross_axis_size,
+                _ => {}
+              },
               _ => {} // Keep fixed/natural size on cross axis
             }
 
@@ -189,7 +186,7 @@ pub fn compute_layout(
         Direction::Grid { columns: cols } => {
           let cols = cols;
           if cols == 0 {
-             return;
+            return;
           }
 
           // --- AUTO-FLOW PASS ---
@@ -199,94 +196,97 @@ pub fn compute_layout(
           // Estimate rows needed (may grow)
           let mut estimated_rows = (child_count + cols - 1) / cols;
           estimated_rows = estimated_rows.max(1);
-          
+
           // Storage for assigned positions
-          let mut assigned_positions: Vec<(usize, usize)> = Vec::with_capacity(child_count);
-          
+          let mut assigned_positions: Vec<(usize, usize)> =
+            Vec::with_capacity(child_count);
+
           // Occupancy grid (row-major)
           let mut occupied = vec![vec![false; cols]; estimated_rows];
-          
+
           // Helper to find next free cell
           let mut current_row = 0usize;
           let mut current_col = 0usize;
-          
+
           for child in children.iter() {
-              let explicit_col = get_explicit_grid_col(child);
-              let explicit_row = get_explicit_grid_row(child);
-              let c_span = get_col_span(child);
-              let r_span = get_row_span(child);
-              
-              let (c, r) = if explicit_col.is_some() && explicit_row.is_some() {
-                  // Explicit position
-                  (explicit_col.unwrap(), explicit_row.unwrap())
-              } else {
-                  // Auto-flow: find next available cell
-                  loop {
-                      // Grow occupancy grid if needed
-                      while current_row >= occupied.len() {
-                          occupied.push(vec![false; cols]);
-                      }
-                      
-                      if current_col < cols && !occupied[current_row][current_col] {
-                          // Check if span fits
-                          let mut fits = true;
-                          for dc in 0..c_span {
-                              for dr in 0..r_span {
-                                  let tc = current_col + dc;
-                                  let tr = current_row + dr;
-                                  while tr >= occupied.len() {
-                                      occupied.push(vec![false; cols]);
-                                  }
-                                  if tc >= cols || occupied[tr][tc] {
-                                      fits = false;
-                                      break;
-                                  }
-                              }
-                              if !fits { break; }
-                          }
-                          if fits {
-                              break;
-                          }
-                      }
-                      // Move to next cell
-                      current_col += 1;
-                      if current_col >= cols {
-                          current_col = 0;
-                          current_row += 1;
-                      }
-                  }
-                  (current_col, current_row)
-              };
-              
-              // Mark cells as occupied
-              for dc in 0..c_span {
-                  for dr in 0..r_span {
-                      let tc = c + dc;
-                      let tr = r + dr;
+            let explicit_col = get_explicit_grid_col(child);
+            let explicit_row = get_explicit_grid_row(child);
+            let c_span = get_col_span(child);
+            let r_span = get_row_span(child);
+
+            let (c, r) = if explicit_col.is_some() && explicit_row.is_some() {
+              // Explicit position
+              (explicit_col.unwrap(), explicit_row.unwrap())
+            } else {
+              // Auto-flow: find next available cell
+              loop {
+                // Grow occupancy grid if needed
+                while current_row >= occupied.len() {
+                  occupied.push(vec![false; cols]);
+                }
+
+                if current_col < cols && !occupied[current_row][current_col] {
+                  // Check if span fits
+                  let mut fits = true;
+                  for dc in 0..c_span {
+                    for dr in 0..r_span {
+                      let tc = current_col + dc;
+                      let tr = current_row + dr;
                       while tr >= occupied.len() {
-                          occupied.push(vec![false; cols]);
+                        occupied.push(vec![false; cols]);
                       }
-                      if tc < cols {
-                          occupied[tr][tc] = true;
+                      if tc >= cols || occupied[tr][tc] {
+                        fits = false;
+                        break;
                       }
+                    }
+                    if !fits {
+                      break;
+                    }
                   }
-              }
-              
-              assigned_positions.push((c, r));
-              
-              // Advance cursor for auto-flow
-              if explicit_col.is_none() || explicit_row.is_none() {
-                  current_col += c_span;
-                  if current_col >= cols {
-                      current_col = 0;
-                      current_row += 1;
+                  if fits {
+                    break;
                   }
+                }
+                // Move to next cell
+                current_col += 1;
+                if current_col >= cols {
+                  current_col = 0;
+                  current_row += 1;
+                }
               }
+              (current_col, current_row)
+            };
+
+            // Mark cells as occupied
+            for dc in 0..c_span {
+              for dr in 0..r_span {
+                let tc = c + dc;
+                let tr = r + dr;
+                while tr >= occupied.len() {
+                  occupied.push(vec![false; cols]);
+                }
+                if tc < cols {
+                  occupied[tr][tc] = true;
+                }
+              }
+            }
+
+            assigned_positions.push((c, r));
+
+            // Advance cursor for auto-flow
+            if explicit_col.is_none() || explicit_row.is_none() {
+              current_col += c_span;
+              if current_col >= cols {
+                current_col = 0;
+                current_row += 1;
+              }
+            }
           }
-          
+
           let rows = occupied.len();
           if rows == 0 {
-              return;
+            return;
           }
 
           let mut col_widths = vec![0.0f32; cols];
@@ -294,126 +294,140 @@ pub fn compute_layout(
 
           // --- COLUMN SIZING ---
           if !layout.template_columns.is_empty() {
-             let total_fixed: f32 = layout.template_columns
-                 .iter().take(cols)
-                 .map(|t| match t { TrackSize::Px(v) => *v, _ => 0.0 })
-                 .sum();
-             
-             let total_fr: f32 = layout.template_columns
-                 .iter().take(cols)
-                 .map(|t| match t {
-                     TrackSize::Fr(v) => *v,
-                     TrackSize::Auto => 1.0,
-                     _ => 0.0
-                 })
-                 .sum();
-             
-             let spacing_total = if cols > 1 {
-                 (cols - 1) as f32 * layout.spacing
-             } else {
-                 0.0
-             };
-             let available = (content_width - total_fixed - spacing_total).max(0.0);
-             
-             for (i, track) in layout.template_columns.iter().enumerate().take(cols) {
-                 match track {
-                     TrackSize::Px(v) => col_widths[i] = *v,
-                     TrackSize::Fr(v) => col_widths[i] = (v / total_fr) * available,
-                     TrackSize::Auto => col_widths[i] = (1.0 / total_fr) * available,
-                 }
-             }
-          } else {
-              // Auto-sizing based on content
-              for (idx, child) in children.iter().enumerate() {
-                  let (c, _r) = assigned_positions[idx];
-                  let c_span = get_col_span(child);
-                  let (w, _h) = get_fixed_size(child);
-                  if c_span == 1 && c < cols {
-                      col_widths[c] = col_widths[c].max(w);
-                  }
+            let total_fixed: f32 = layout
+              .template_columns
+              .iter()
+              .take(cols)
+              .map(|t| match t {
+                TrackSize::Px(v) => *v,
+                _ => 0.0,
+              })
+              .sum();
+
+            let total_fr: f32 = layout
+              .template_columns
+              .iter()
+              .take(cols)
+              .map(|t| match t {
+                TrackSize::Fr(v) => *v,
+                TrackSize::Auto => 1.0,
+                _ => 0.0,
+              })
+              .sum();
+
+            let spacing_total =
+              if cols > 1 { (cols - 1) as f32 * layout.spacing } else { 0.0 };
+            let available =
+              (content_width - total_fixed - spacing_total).max(0.0);
+
+            for (i, track) in
+              layout.template_columns.iter().enumerate().take(cols)
+            {
+              match track {
+                TrackSize::Px(v) => col_widths[i] = *v,
+                TrackSize::Fr(v) => col_widths[i] = (v / total_fr) * available,
+                TrackSize::Auto => {
+                  col_widths[i] = (1.0 / total_fr) * available
+                }
               }
+            }
+          } else {
+            // Auto-sizing based on content
+            for (idx, child) in children.iter().enumerate() {
+              let (c, _r) = assigned_positions[idx];
+              let c_span = get_col_span(child);
+              let (w, _h) = get_fixed_size(child);
+              if c_span == 1 && c < cols {
+                col_widths[c] = col_widths[c].max(w);
+              }
+            }
           }
-          
+
           // --- ROW SIZING ---
           for (idx, child) in children.iter().enumerate() {
-              let (_c, r) = assigned_positions[idx];
-              let r_span = get_row_span(child);
-              let (_w, h) = get_fixed_size(child);
-              if r_span == 1 && r < rows {
-                  row_heights[r] = row_heights[r].max(h);
-              }
+            let (_c, r) = assigned_positions[idx];
+            let r_span = get_row_span(child);
+            let (_w, h) = get_fixed_size(child);
+            if r_span == 1 && r < rows {
+              row_heights[r] = row_heights[r].max(h);
+            }
           }
 
           // --- COMPUTE OFFSETS ---
           let mut col_offsets = vec![0.0; cols + 1];
           let mut row_offsets = vec![0.0; rows + 1];
-          
+
           let mut current_offset = *padding;
           for i in 0..cols {
-              col_offsets[i] = current_offset;
-              current_offset += col_widths[i] + layout.spacing;
+            col_offsets[i] = current_offset;
+            current_offset += col_widths[i] + layout.spacing;
           }
 
           current_offset = *padding;
           for i in 0..rows {
-              row_offsets[i] = current_offset;
-              current_offset += row_heights[i] + layout.spacing;
+            row_offsets[i] = current_offset;
+            current_offset += row_heights[i] + layout.spacing;
           }
 
           // --- POSITION CHILDREN ---
           for (idx, child) in children.iter_mut().enumerate() {
-              let (c, r) = assigned_positions[idx];
-              let c_span = get_col_span(child);
-              let r_span = get_row_span(child);
+            let (c, r) = assigned_positions[idx];
+            let c_span = get_col_span(child);
+            let r_span = get_row_span(child);
 
-              if c < cols && r < rows {
-                  let x = col_offsets[c];
-                  let y = row_offsets[r];
-                  
-                  // Calculate spanned size
-                  let mut width = 0.0;
-                  for i in c..std::cmp::min(c + c_span, cols) {
-                      width += col_widths[i];
-                      if i > c { width += layout.spacing; }
-                  }
+            if c < cols && r < rows {
+              let x = col_offsets[c];
+              let y = row_offsets[r];
 
-                  let mut height = 0.0;
-                  for i in r..std::cmp::min(r + r_span, rows) {
-                      height += row_heights[i];
-                      if i > r { height += layout.spacing; }
-                  }
-                  
-                  let (fw, fh) = get_fixed_size(child);
-                  
-                  let (final_w, x_off) = if matches!(layout.align_items, Align::Stretch) {
-                      (width, 0.0)
-                  } else {
-                       let w = fw.min(width);
-                       match layout.justify_content {
-                           Justify::Center => (w, (width - w) / 2.0),
-                           Justify::End => (w, width - w),
-                           _ => (w, 0.0)
-                       }
-                  };
-
-                  let (final_h, y_off) = match layout.align_items {
-                      Align::Stretch => (height, 0.0),
-                      Align::Center => {
-                          let h = fh.min(height);
-                          (h, (height - h) / 2.0)
-                      }
-                      Align::End => {
-                          let h = fh.min(height);
-                          (h, height - h)
-                      }
-                      Align::Start => (fh.min(height), 0.0),
-                  };
-
-                  set_pos(child, x + x_off, y + y_off);
-                  set_size(child, final_w, final_h);
-                  
-                  compute_layout(child, x, y, width, height);
+              // Calculate spanned size
+              let mut width = 0.0;
+              for i in c..std::cmp::min(c + c_span, cols) {
+                width += col_widths[i];
+                if i > c {
+                  width += layout.spacing;
+                }
               }
+
+              let mut height = 0.0;
+              for i in r..std::cmp::min(r + r_span, rows) {
+                height += row_heights[i];
+                if i > r {
+                  height += layout.spacing;
+                }
+              }
+
+              let (fw, fh) = get_fixed_size(child);
+
+              let (final_w, x_off) =
+                if matches!(layout.align_items, Align::Stretch) {
+                  (width, 0.0)
+                } else {
+                  let w = fw.min(width);
+                  match layout.justify_content {
+                    Justify::Center => (w, (width - w) / 2.0),
+                    Justify::End => (w, width - w),
+                    _ => (w, 0.0),
+                  }
+                };
+
+              let (final_h, y_off) = match layout.align_items {
+                Align::Stretch => (height, 0.0),
+                Align::Center => {
+                  let h = fh.min(height);
+                  (h, (height - h) / 2.0)
+                }
+                Align::End => {
+                  let h = fh.min(height);
+                  (h, height - h)
+                }
+                Align::Start => (fh.min(height), 0.0),
+              };
+
+              set_pos(child, x + x_off, y + y_off);
+              set_size(child, final_w, final_h);
+
+              compute_layout(child, x, y, width, height);
+            }
           }
         }
         Direction::None => {
@@ -428,74 +442,68 @@ pub fn compute_layout(
             );
           }
         }
-        }
-      
+      }
+
       // --- LAYOUT CACHING UPDATE ---
       *layout_cache = Some(Box::new(crate::widget::LayoutCache {
-          input_width: _parent_width,
-          input_height: _parent_height,
-          parent_x: _parent_x,
-          parent_y: _parent_y,
-          result_bounds: *bounds,
-          valid: true,
+        input_width: _parent_width,
+        input_height: _parent_height,
+        parent_x: _parent_x,
+        parent_y: _parent_y,
+        result_bounds: *bounds,
+        valid: true,
       }));
     }
     Widget::Tab {
-        bounds,
-        orientation,
-        selected,
-        tabs,
-        // layout_cache, // If we want caching
-        ..
+      bounds,
+      orientation,
+      selected,
+      tabs,
+      // layout_cache, // If we want caching
+      ..
     } => {
-        // Simple layout: Header takes space, content takes the rest.
-        let content_pad = 6.0;
-        let (header_size, content_rect) = match orientation {
-            Orientation::Horizontal => {
-                 let header_h = 32.0;
-                 (header_h,
-                  crate::widget::WidgetBounds {
-                      x: bounds.x + content_pad,
-                      y: bounds.y + header_h + content_pad,
-                      width: (bounds.width
-                        - content_pad * 2.0)
-                        .max(0.0),
-                      height: (bounds.height
-                        - header_h
-                        - content_pad * 2.0)
-                        .max(0.0),
-                  })
-            }
-            Orientation::Vertical => {
-                 let header_w = 120.0;
-                 (header_w,
-                  crate::widget::WidgetBounds {
-                      x: bounds.x + header_w + content_pad,
-                      y: bounds.y + content_pad,
-                      width: (bounds.width
-                        - header_w
-                        - content_pad * 2.0)
-                        .max(0.0),
-                      height: (bounds.height
-                        - content_pad * 2.0)
-                        .max(0.0),
-                  })
-            }
-        };
-        
-        // Layout selected content
-        if let Some(tab) = tabs.get_mut(*selected) {
-             set_pos(&mut tab.content, content_rect.x, content_rect.y);
-             set_size(&mut tab.content, content_rect.width, content_rect.height);
-             
-             compute_layout(
-                 &mut tab.content,
-                 content_rect.x,
-                 content_rect.y,
-                 content_rect.width,
-                 content_rect.height
-             );
+      // Simple layout: Header takes space, content takes the rest.
+      let content_pad = 6.0;
+      let (header_size, content_rect) = match orientation {
+        Orientation::Horizontal => {
+          let header_h = 32.0;
+          (
+            header_h,
+            crate::widget::WidgetBounds {
+              x: bounds.x + content_pad,
+              y: bounds.y + header_h + content_pad,
+              width: (bounds.width - content_pad * 2.0).max(0.0),
+              height: (bounds.height - header_h - content_pad * 2.0).max(0.0),
+            },
+          )
         }
+        Orientation::Vertical => {
+          let header_w = 120.0;
+          (
+            header_w,
+            crate::widget::WidgetBounds {
+              x: bounds.x + header_w + content_pad,
+              y: bounds.y + content_pad,
+              width: (bounds.width - header_w - content_pad * 2.0).max(0.0),
+              height: (bounds.height - content_pad * 2.0).max(0.0),
+            },
+          )
+        }
+      };
+
+      // Layout selected content
+      if let Some(tab) = tabs.get_mut(*selected) {
+        set_pos(&mut tab.content, content_rect.x, content_rect.y);
+        set_size(&mut tab.content, content_rect.width, content_rect.height);
+
+        compute_layout(
+          &mut tab.content,
+          content_rect.x,
+          content_rect.y,
+          content_rect.width,
+          content_rect.height,
+        );
+      }
     }
     _ => {
       // Leaf widgets
@@ -532,145 +540,159 @@ fn get_flex(widget: &Widget) -> f32 {
   }
 }
 
-fn calculate_tree_height(nodes: &[crate::tree::TreeNode], expanded: &std::collections::HashSet<String>, row_height: f32) -> f32 {
-    let mut count = 0;
-    for node in nodes {
-        count += 1;
-        if expanded.contains(&node.id) {
-            count += calculate_tree_height_recursive(&node.children, expanded);
-        }
+fn calculate_tree_height(
+  nodes: &[crate::tree::TreeNode],
+  expanded: &std::collections::HashSet<String>,
+  row_height: f32,
+) -> f32 {
+  let mut count = 0;
+  for node in nodes {
+    count += 1;
+    if expanded.contains(&node.id) {
+      count += calculate_tree_height_recursive(&node.children, expanded);
     }
-    count as f32 * row_height
+  }
+  count as f32 * row_height
 }
 
-fn calculate_tree_height_recursive(nodes: &[crate::tree::TreeNode], expanded: &std::collections::HashSet<String>) -> usize {
-    let mut count = 0;
-    for node in nodes {
-        count += 1; // Self
-        if expanded.contains(&node.id) {
-             count += calculate_tree_height_recursive(&node.children, expanded);
-        }
+fn calculate_tree_height_recursive(
+  nodes: &[crate::tree::TreeNode],
+  expanded: &std::collections::HashSet<String>,
+) -> usize {
+  let mut count = 0;
+  for node in nodes {
+    count += 1; // Self
+    if expanded.contains(&node.id) {
+      count += calculate_tree_height_recursive(&node.children, expanded);
     }
-    count
+  }
+  count
 }
-
 
 // Helper to get fixed/intrinsic size
 fn get_fixed_size(widget: &Widget) -> (f32, f32) {
   match widget {
     Widget::Container {
-      bounds, width, height, padding, children, layout, ..
+      bounds,
+      width,
+      height,
+      padding,
+      children,
+      layout,
+      ..
     } => {
-        let mut w = width.unwrap_or(0.0);
-        let mut h = height.unwrap_or(0.0);
+      let mut w = width.unwrap_or(0.0);
+      let mut h = height.unwrap_or(0.0);
 
-        if let Direction::Grid { columns: cols } = layout.direction
-        {
-          // Grid: sum row heights + spacing.
-          if cols > 0 && !children.is_empty() {
-            let num_rows =
-              (children.len() + cols - 1) / cols;
-            let mut row_heights = vec![0.0f32; num_rows];
-            for (i, child) in children.iter().enumerate() {
-              let row = i / cols;
-              let (cw, ch) = get_fixed_size(child);
-              row_heights[row] = row_heights[row].max(ch);
-              if w <= 0.0 {
-                // Also track max column width.
-                w = w.max(cw);
-              }
-            }
+      if let Direction::Grid { columns: cols } = layout.direction {
+        // Grid: sum row heights + spacing.
+        if cols > 0 && !children.is_empty() {
+          let num_rows = (children.len() + cols - 1) / cols;
+          let mut row_heights = vec![0.0f32; num_rows];
+          for (i, child) in children.iter().enumerate() {
+            let row = i / cols;
+            let (cw, ch) = get_fixed_size(child);
+            row_heights[row] = row_heights[row].max(ch);
             if w <= 0.0 {
-              w = w * cols as f32
-                + if cols > 1 {
-                    (cols - 1) as f32 * layout.spacing
-                  } else {
-                    0.0
-                  }
-                + padding * 2.0;
-            }
-            if h <= 0.0 {
-              h = row_heights.iter().sum::<f32>()
-                + if num_rows > 1 {
-                    (num_rows - 1) as f32 * layout.spacing
-                  } else {
-                    0.0
-                  }
-                + padding * 2.0;
+              // Also track max column width.
+              w = w.max(cw);
             }
           }
-        } else {
-          // Non-grid: max of children (existing logic).
-          if w <= 0.0 && !children.is_empty() {
-            let mut max_w = 0.0f32;
-            for child in children {
-              let (cw, _) = get_fixed_size(child);
-              max_w = max_w.max(cw);
-            }
-            w = max_w + padding * 2.0;
+          if w <= 0.0 {
+            w = w * cols as f32
+              + if cols > 1 {
+                (cols - 1) as f32 * layout.spacing
+              } else {
+                0.0
+              }
+              + padding * 2.0;
           }
-          if h <= 0.0 && !children.is_empty() {
-            let mut max_h = 0.0f32;
-            for child in children {
-              let (_, ch) = get_fixed_size(child);
-              max_h = max_h.max(ch);
-            }
-            h = max_h + padding * 2.0;
+          if h <= 0.0 {
+            h = row_heights.iter().sum::<f32>()
+              + if num_rows > 1 {
+                (num_rows - 1) as f32 * layout.spacing
+              } else {
+                0.0
+              }
+              + padding * 2.0;
           }
         }
+      } else {
+        // Non-grid: max of children (existing logic).
+        if w <= 0.0 && !children.is_empty() {
+          let mut max_w = 0.0f32;
+          for child in children {
+            let (cw, _) = get_fixed_size(child);
+            max_w = max_w.max(cw);
+          }
+          w = max_w + padding * 2.0;
+        }
+        if h <= 0.0 && !children.is_empty() {
+          let mut max_h = 0.0f32;
+          for child in children {
+            let (_, ch) = get_fixed_size(child);
+            max_h = max_h.max(ch);
+          }
+          h = max_h + padding * 2.0;
+        }
+      }
 
-        if w <= 0.0 { w = bounds.width; }
-        if h <= 0.0 { h = bounds.height; }
+      if w <= 0.0 {
+        w = bounds.width;
+      }
+      if h <= 0.0 {
+        h = bounds.height;
+      }
 
-        (w, h)
-    },
+      (w, h)
+    }
     Widget::Image { width, height, .. } => {
-        let w = if *width > 0.0 { *width } else { 100.0 };
-        let h = if *height > 0.0 { *height } else { 100.0 };
-        (w, h)
-    },
+      let w = if *width > 0.0 { *width } else { 100.0 };
+      let h = if *height > 0.0 { *height } else { 100.0 };
+      (w, h)
+    }
     Widget::Icon { size, .. } => (*size, *size),
     Widget::Button { bounds, text, font, .. } => {
-        if bounds.width > 0.0 && bounds.height > 0.0 {
-            (bounds.width, bounds.height)
-        } else {
-             // We don't have a renderer here, so we'll use a slightly better estimation
-             // or ideally we should pass a measurement closure or have a global font cache access.
-             // For now, let's keep the estimation but acknowledge the font.
-             let w = text.len() as f32 * 10.0 + 20.0;
-             let h = 30.0;
-             (w, h)
-        }
-    },
+      if bounds.width > 0.0 && bounds.height > 0.0 {
+        (bounds.width, bounds.height)
+      } else {
+        // We don't have a renderer here, so we'll use a slightly better estimation
+        // or ideally we should pass a measurement closure or have a global font cache access.
+        // For now, let's keep the estimation but acknowledge the font.
+        let w = text.len() as f32 * 10.0 + 20.0;
+        let h = 30.0;
+        (w, h)
+      }
+    }
     Widget::Label { width, height, size, text, font, .. } => {
-        if *width > 0.0 && *height > 0.0 {
-           (*width, *height)
-        } else {
-           // Improved estimation: average character width is roughly 0.6 * size
-           let w = text.len() as f32 * size * 0.6;
-           (w, *size)
-        }
-    },
+      if *width > 0.0 && *height > 0.0 {
+        (*width, *height)
+      } else {
+        // Improved estimation: average character width is roughly 0.6 * size
+        let w = text.len() as f32 * size * 0.6;
+        (w, *size)
+      }
+    }
     Widget::TextInput { width, height, .. } => {
-        let w = if *width > 0.0 { *width } else { 200.0 };
-        let h = if *height > 0.0 { *height } else { 32.0 };
-        (w, h)
-    },
+      let w = if *width > 0.0 { *width } else { 200.0 };
+      let h = if *height > 0.0 { *height } else { 32.0 };
+      (w, h)
+    }
     Widget::NumberInput { width, height, .. } => {
-        let w = if *width > 0.0 { *width } else { 120.0 };
-        let h = if *height > 0.0 { *height } else { 32.0 };
-        (w, h)
-    },
+      let w = if *width > 0.0 { *width } else { 120.0 };
+      let h = if *height > 0.0 { *height } else { 32.0 };
+      (w, h)
+    }
     Widget::Autocomplete { width, height, .. } => {
-        let w = if *width > 0.0 { *width } else { 150.0 };
-        let h = if *height > 0.0 { *height } else { 32.0 };
-        (w, h)
-    },
+      let w = if *width > 0.0 { *width } else { 150.0 };
+      let h = if *height > 0.0 { *height } else { 32.0 };
+      (w, h)
+    }
     Widget::DatePicker { width, height, .. } => {
-        let w = if *width > 0.0 { *width } else { 150.0 };
-        let h = if *height > 0.0 { *height } else { 32.0 };
-        (w, h)
-    },
+      let w = if *width > 0.0 { *width } else { 150.0 };
+      let h = if *height > 0.0 { *height } else { 32.0 };
+      (w, h)
+    }
     Widget::Spacer { size, .. } => (*size, *size),
     Widget::Divider { orientation, thickness, margin, .. } => {
       match orientation {
@@ -678,50 +700,51 @@ fn get_fixed_size(widget: &Widget) -> (f32, f32) {
         Orientation::Vertical => (thickness + margin * 2.0, 0.0),
       }
     }
-    Widget::Scrollbar { orientation, style, .. } => {
-      match orientation {
-        Orientation::Horizontal => (0.0, style.width),
-       Orientation::Vertical => (style.width, 0.0),
-      }
-    }
+    Widget::Scrollbar { orientation, style, .. } => match orientation {
+      Orientation::Horizontal => (0.0, style.width),
+      Orientation::Vertical => (style.width, 0.0),
+    },
     Widget::DataGrid { bounds, .. } => (bounds.width, bounds.height),
     Widget::Checkbox { size, .. } => (*size, *size),
     Widget::Slider { width, style, .. } => {
-          let h = (style.thumb_radius * 2.0).max(style.track_height);
-          let w = if *width > 0.0 { *width } else { 200.0 };
-          (w, h)
-    },
+      let h = (style.thumb_radius * 2.0).max(style.track_height);
+      let w = if *width > 0.0 { *width } else { 200.0 };
+      (w, h)
+    }
     Widget::ToggleSwitch { style, .. } => {
-        let w = if style.width > 0.0 { style.width } else { 40.0 };
-        let h = if style.track_height > 0.0 { style.track_height.max(style.thumb_radius * 2.0) } else { 20.0 };
-        (w, h)
-    },
+      let w = if style.width > 0.0 { style.width } else { 40.0 };
+      let h = if style.track_height > 0.0 {
+        style.track_height.max(style.thumb_radius * 2.0)
+      } else {
+        20.0
+      };
+      (w, h)
+    }
     Widget::ListView { items, style, width, height, .. } => {
-        let h = height.unwrap_or(items.len() as f32 * style.item_height);
-        let w = width.unwrap_or(200.0); // Default width if not flexible
-        (w, h)
-    },
+      let h = height.unwrap_or(items.len() as f32 * style.item_height);
+      let w = width.unwrap_or(200.0); // Default width if not flexible
+      (w, h)
+    }
     Widget::ProgressBar { width, height, style, .. } => {
-        let w = if let Some(w) = width { *w } else { 200.0 };
-        let h = if let Some(h) = height { *h } else { 20.0 };
-        (w, h.max(style.corner_radius * 2.0))
-    },
+      let w = if let Some(w) = width { *w } else { 200.0 };
+      let h = if let Some(h) = height { *h } else { 20.0 };
+      (w, h.max(style.corner_radius * 2.0))
+    }
     Widget::RadioButton { style, label, .. } => {
-        let s =
-          if style.size > 0.0 { style.size } else { 20.0 };
-        let label_w = if label.is_empty() {
-          0.0
-        } else {
-          // Approximate: 8px per char at 14px font + gap.
-          6.0 + label.len() as f32 * 8.0
-        };
-        (s + label_w, s.max(20.0))
-    },
+      let s = if style.size > 0.0 { style.size } else { 20.0 };
+      let label_w = if label.is_empty() {
+        0.0
+      } else {
+        // Approximate: 8px per char at 14px font + gap.
+        6.0 + label.len() as f32 * 8.0
+      };
+      (s + label_w, s.max(20.0))
+    }
     Widget::Dropdown { width, height, .. } => {
-        let w = if let Some(w) = width { *w } else { 150.0 };
-        let h = if let Some(h) = height { *h } else { 32.0 };
-        (w, h)
-    },
+      let w = if let Some(w) = width { *w } else { 150.0 };
+      let h = if let Some(h) = height { *h } else { 32.0 };
+      (w, h)
+    }
     Widget::Tree { bounds, .. } => (bounds.width, bounds.height),
     Widget::KpiCard { bounds, .. } => (bounds.width, bounds.height),
     Widget::Tab { bounds, .. } => (bounds.width, bounds.height),
@@ -736,24 +759,24 @@ fn set_size(widget: &mut Widget, w: f32, h: f32) {
       bounds.height = h;
     }
     Widget::Image { bounds, .. } => {
-        bounds.width = w;
-        bounds.height = h;
+      bounds.width = w;
+      bounds.height = h;
     }
     Widget::ListView { bounds, .. } => {
-        bounds.width = w;
-        bounds.height = h;
+      bounds.width = w;
+      bounds.height = h;
     }
     Widget::Icon { bounds, .. } => {
-        bounds.width = w;
-        bounds.height = h;
+      bounds.width = w;
+      bounds.height = h;
     }
     Widget::Button { bounds, .. } => {
       bounds.width = w;
       bounds.height = h;
     }
     Widget::Label { width: lw, height: lh, .. } => {
-        *lw = w;
-        *lh = h;
+      *lw = w;
+      *lh = h;
     }
     Widget::TextInput { bounds, .. } => {
       bounds.width = w;
@@ -805,40 +828,40 @@ fn set_size(widget: &mut Widget, w: f32, h: f32) {
       bounds.height = h;
     }
     Widget::Checkbox { bounds, .. } => {
-        bounds.width = w;
-        bounds.height = h;
+      bounds.width = w;
+      bounds.height = h;
     }
     Widget::Slider { bounds, .. } => {
-        bounds.width = w;
-        bounds.height = h;
+      bounds.width = w;
+      bounds.height = h;
     }
     Widget::ToggleSwitch { bounds, .. } => {
-        bounds.width = w;
-        bounds.height = h;
+      bounds.width = w;
+      bounds.height = h;
     }
     Widget::ProgressBar { bounds, .. } => {
-        bounds.width = w;
-        bounds.height = h;
+      bounds.width = w;
+      bounds.height = h;
     }
     Widget::RadioButton { bounds, .. } => {
-        bounds.width = w;
-        bounds.height = h;
+      bounds.width = w;
+      bounds.height = h;
     }
     Widget::Dropdown { bounds, .. } => {
-        bounds.width = w;
-        bounds.height = h;
+      bounds.width = w;
+      bounds.height = h;
     }
     Widget::Tree { bounds, .. } => {
-        bounds.width = w;
-        bounds.height = h;
+      bounds.width = w;
+      bounds.height = h;
     }
     Widget::KpiCard { bounds, .. } => {
-        bounds.width = w;
-        bounds.height = h;
+      bounds.width = w;
+      bounds.height = h;
     }
     Widget::Tab { bounds, .. } => {
-        bounds.width = w;
-        bounds.height = h;
+      bounds.width = w;
+      bounds.height = h;
     }
   }
 }
@@ -851,12 +874,12 @@ fn set_pos(widget: &mut Widget, x: f32, y: f32) {
       bounds.y = y;
     }
     Widget::Image { bounds, .. } => {
-        bounds.x = x;
-        bounds.y = y;
+      bounds.x = x;
+      bounds.y = y;
     }
     Widget::Icon { bounds, .. } => {
-        bounds.x = x;
-        bounds.y = y;
+      bounds.x = x;
+      bounds.y = y;
     }
     Widget::Button { bounds, .. } => {
       bounds.x = x;
@@ -883,12 +906,12 @@ fn set_pos(widget: &mut Widget, x: f32, y: f32) {
       bounds.y = y;
     }
     Widget::KpiCard { bounds, .. } => {
-        bounds.x = x;
-        bounds.y = y;
+      bounds.x = x;
+      bounds.y = y;
     }
     Widget::ListView { bounds, .. } => {
-        bounds.x = x;
-        bounds.y = y;
+      bounds.x = x;
+      bounds.y = y;
     }
     Widget::Spacer { .. } => {}
     Widget::Divider { bounds, .. } => {
@@ -904,36 +927,36 @@ fn set_pos(widget: &mut Widget, x: f32, y: f32) {
       bounds.y = y;
     }
     Widget::Checkbox { bounds, .. } => {
-        bounds.x = x;
-        bounds.y = y;
+      bounds.x = x;
+      bounds.y = y;
     }
     Widget::Slider { bounds, .. } => {
-        bounds.x = x;
-        bounds.y = y;
+      bounds.x = x;
+      bounds.y = y;
     }
     Widget::Tab { bounds, .. } => {
-        bounds.x = x;
-        bounds.y = y;
+      bounds.x = x;
+      bounds.y = y;
     }
     Widget::ToggleSwitch { bounds, .. } => {
-        bounds.x = x;
-        bounds.y = y;
+      bounds.x = x;
+      bounds.y = y;
     }
     Widget::ProgressBar { bounds, .. } => {
-        bounds.x = x;
-        bounds.y = y;
+      bounds.x = x;
+      bounds.y = y;
     }
     Widget::RadioButton { bounds, .. } => {
-        bounds.x = x;
-        bounds.y = y;
+      bounds.x = x;
+      bounds.y = y;
     }
     Widget::Dropdown { bounds, .. } => {
-        bounds.x = x;
-        bounds.y = y;
+      bounds.x = x;
+      bounds.y = y;
     }
     Widget::Tree { bounds, .. } => {
-        bounds.x = x;
-        bounds.y = y;
+      bounds.x = x;
+      bounds.y = y;
     }
   }
 }
@@ -1121,11 +1144,7 @@ mod tests {
 
   // Builds a column Container with the given children and
   // dimensions, then runs compute_layout on it.
-  fn column_container(
-    w: f32,
-    h: f32,
-    children: Vec<Widget>,
-  ) -> Widget {
+  fn column_container(w: f32, h: f32, children: Vec<Widget>) -> Widget {
     let mut root = Widget::Container {
       id: None,
       scrollable: false,
@@ -1178,8 +1197,7 @@ mod tests {
       if let Widget::Spacer { size, .. } = &children[0] {
         // size is preserved; layout does not write back.
         assert_eq!(
-          *size,
-          10.0,
+          *size, 10.0,
           "Spacer.size must not be mutated by layout; \
           got {}",
           size,
@@ -1224,15 +1242,10 @@ mod tests {
       col_span: 1,
       row_span: 1,
     };
-    let root = column_container(
-      100.0,
-      200.0,
-      vec![child_container, spacer],
-    );
+    let root = column_container(100.0, 200.0, vec![child_container, spacer]);
     if let Widget::Container { children, .. } = &root {
       // Container should receive half the flex budget.
-      if let Widget::Container { bounds, .. } = &children[0]
-      {
+      if let Widget::Container { bounds, .. } = &children[0] {
         assert!(
           (bounds.height - 100.0).abs() < 0.1,
           "Container should get ~100px, got {}",
@@ -1244,8 +1257,7 @@ mod tests {
       // Spacer.size is not written back by set_size.
       if let Widget::Spacer { size, .. } = &children[1] {
         assert_eq!(
-          *size,
-          10.0,
+          *size, 10.0,
           "Spacer.size must not be mutated; got {}",
           size,
         );
@@ -1278,8 +1290,7 @@ mod tests {
     };
     let root = column_container(100.0, 300.0, vec![sb]);
     if let Widget::Container { children, .. } = &root {
-      if let Widget::Scrollbar { bounds, .. } = &children[0]
-      {
+      if let Widget::Scrollbar { bounds, .. } = &children[0] {
         // With flex fix, Scrollbar gets the full 300px
         // height from the flex allocation.
         assert!(
@@ -1317,8 +1328,7 @@ mod tests {
       row_span: 1,
     };
     let label = Widget::label("after");
-    let root =
-      column_container(100.0, 300.0, vec![divider, label]);
+    let root = column_container(100.0, 300.0, vec![divider, label]);
     if let Widget::Container { children, .. } = &root {
       if let Widget::Label { y, .. } = &children[1] {
         // With fix: flex Divider consumes its allocated

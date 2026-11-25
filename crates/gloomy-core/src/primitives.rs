@@ -47,8 +47,8 @@ pub struct PrimitiveRenderer {
   batches: Vec<Batch>,
   current_scissor: Option<(u32, u32, u32, u32)>,
   screen_size: Vec2, // Logical
-  width: u32, // Physical
-  height: u32, // Physical
+  width: u32,        // Physical
+  height: u32,       // Physical
   capacity: usize,
 }
 
@@ -113,7 +113,8 @@ impl PrimitiveRenderer {
           module: &shader,
           entry_point: "vs_main",
           buffers: &[wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<Instance>() as wgpu::BufferAddress,
+            array_stride: std::mem::size_of::<Instance>()
+              as wgpu::BufferAddress,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &wgpu::vertex_attr_array![
               0 => Float32x2,
@@ -169,10 +170,19 @@ impl PrimitiveRenderer {
   }
 
   /// Handles viewport resize.
-  pub fn resize(&mut self, queue: &wgpu::Queue, width: u32, height: u32, scale_factor: f32) {
+  pub fn resize(
+    &mut self,
+    queue: &wgpu::Queue,
+    width: u32,
+    height: u32,
+    scale_factor: f32,
+  ) {
     self.width = width;
     self.height = height;
-    self.screen_size = Vec2::new((width as f32).max(1.0) / scale_factor, (height as f32).max(1.0) / scale_factor);
+    self.screen_size = Vec2::new(
+      (width as f32).max(1.0) / scale_factor,
+      (height as f32).max(1.0) / scale_factor,
+    );
     queue.write_buffer(
       &self.uniform_buffer,
       0,
@@ -183,32 +193,36 @@ impl PrimitiveRenderer {
   /// Sets the current scissor rect (x, y, width, height).
   /// Pass None to disable scissoring (full screen).
   /// Returns the previous scissor rect.
-  pub fn set_scissor(&mut self, rect: Option<(u32, u32, u32, u32)>) -> Option<(u32, u32, u32, u32)> {
-      let old = self.current_scissor;
-      if self.current_scissor != rect {
-          self.current_scissor = rect;
-      }
-      old
+  pub fn set_scissor(
+    &mut self,
+    rect: Option<(u32, u32, u32, u32)>,
+  ) -> Option<(u32, u32, u32, u32)> {
+    let old = self.current_scissor;
+    if self.current_scissor != rect {
+      self.current_scissor = rect;
+    }
+    old
   }
 
   fn push_instance(&mut self, instance: Instance) {
-      let instance_idx = self.instances.len() as u32;
-      self.instances.push(instance);
+    let instance_idx = self.instances.len() as u32;
+    self.instances.push(instance);
 
-      // Manage batches
-      if let Some(last) = self.batches.last_mut() {
-          if last.scissor == self.current_scissor && last.range.end == instance_idx {
-              // Extend current batch
-              last.range.end += 1;
-              return;
-          }
+    // Manage batches
+    if let Some(last) = self.batches.last_mut() {
+      if last.scissor == self.current_scissor && last.range.end == instance_idx
+      {
+        // Extend current batch
+        last.range.end += 1;
+        return;
       }
+    }
 
-      // New batch
-      self.batches.push(Batch {
-          scissor: self.current_scissor,
-          range: instance_idx..(instance_idx + 1),
-      });
+    // New batch
+    self.batches.push(Batch {
+      scissor: self.current_scissor,
+      range: instance_idx..(instance_idx + 1),
+    });
   }
 
   /// Draws a rectangle with optional rounded corners.
@@ -242,26 +256,26 @@ impl PrimitiveRenderer {
 
   /// Draws a rectangle with gradient and softness (shadow support).
   pub fn draw_styled_rect(
-      &mut self,
-      pos: Vec2,
-      size: Vec2,
-      color_start: Vec4,
-      color_end: Vec4,
-      radii: [f32; 4],
-      stroke_width: f32,
-      softness: f32,
+    &mut self,
+    pos: Vec2,
+    size: Vec2,
+    color_start: Vec4,
+    color_end: Vec4,
+    radii: [f32; 4],
+    stroke_width: f32,
+    softness: f32,
   ) {
-      self.push_instance(Instance {
-          pos_a: pos,
-          pos_b: size * 2.0,
-          color: color_start,
-          color_end,
-          radii,
-          prim_type: 0,
-          stroke_width,
-          softness,
-          _pad: 0,
-      });
+    self.push_instance(Instance {
+      pos_a: pos,
+      pos_b: size * 2.0,
+      color: color_start,
+      color_end,
+      radii,
+      prim_type: 0,
+      stroke_width,
+      softness,
+      _pad: 0,
+    });
   }
 
   /// Draws a filled rectangle (convenience method).
@@ -358,26 +372,26 @@ impl PrimitiveRenderer {
     render_pass.set_vertex_buffer(0, self.instance_buffer.slice(..));
 
     for batch in &self.batches {
-         if let Some((x, y, w, h)) = batch.scissor {
-             // Clamp to screen size (Physical)
-             let fw = self.width;
-             let fh = self.height;
-             let sx = x.min(fw);
-             let sy = y.min(fh);
-             let sw = w.min(fw - sx);
-             let sh = h.min(fh - sy);
-             
-             if sw > 0 && sh > 0 {
-                 render_pass.set_scissor_rect(sx, sy, sw, sh);
-             } else {
-                 // Zero area scissor
-                 render_pass.set_scissor_rect(0, 0, 0, 0);
-             }
-         } else {
-             // Full screen
-              render_pass.set_scissor_rect(0, 0, self.width, self.height);
-         }
-         render_pass.draw(0..6, batch.range.clone());
+      if let Some((x, y, w, h)) = batch.scissor {
+        // Clamp to screen size (Physical)
+        let fw = self.width;
+        let fh = self.height;
+        let sx = x.min(fw);
+        let sy = y.min(fh);
+        let sw = w.min(fw - sx);
+        let sh = h.min(fh - sy);
+
+        if sw > 0 && sh > 0 {
+          render_pass.set_scissor_rect(sx, sy, sw, sh);
+        } else {
+          // Zero area scissor
+          render_pass.set_scissor_rect(0, 0, 0, 0);
+        }
+      } else {
+        // Full screen
+        render_pass.set_scissor_rect(0, 0, self.width, self.height);
+      }
+      render_pass.draw(0..6, batch.range.clone());
     }
 
     self.batches.clear();
@@ -388,53 +402,58 @@ impl PrimitiveRenderer {
   // --- CAPTURE / REPLAY ---
 
   pub fn get_counts(&self) -> (usize, usize) {
-      (self.instances.len(), self.batches.len())
+    (self.instances.len(), self.batches.len())
   }
 
-  pub fn capture(&self, start_instance: usize, start_batch: usize) -> PrimitiveSnapshot {
-      // Clone instances
-      let mut instances = Vec::new();
-      if start_instance < self.instances.len() {
-          instances.extend_from_slice(&self.instances[start_instance..]);
-      }
+  pub fn capture(
+    &self,
+    start_instance: usize,
+    start_batch: usize,
+  ) -> PrimitiveSnapshot {
+    // Clone instances
+    let mut instances = Vec::new();
+    if start_instance < self.instances.len() {
+      instances.extend_from_slice(&self.instances[start_instance..]);
+    }
 
-      // Clone batches
-      let mut batches = Vec::new();
-      if start_batch < self.batches.len() {
-          for batch in &self.batches[start_batch..] {
-              let mut b = batch.clone();
-              b.range.start -= start_instance as u32;
-              b.range.end -= start_instance as u32;
-              batches.push(b);
-          }
+    // Clone batches
+    let mut batches = Vec::new();
+    if start_batch < self.batches.len() {
+      for batch in &self.batches[start_batch..] {
+        let mut b = batch.clone();
+        b.range.start -= start_instance as u32;
+        b.range.end -= start_instance as u32;
+        batches.push(b);
       }
+    }
 
-      PrimitiveSnapshot { instances, batches }
+    PrimitiveSnapshot { instances, batches }
   }
 
   pub fn replay(&mut self, snapshot: &PrimitiveSnapshot, offset: Vec2) {
-      let start_instance = self.instances.len() as u32;
+    let start_instance = self.instances.len() as u32;
 
-      for instance in &snapshot.instances {
-          let mut i = *instance;
-          i.pos_a += offset;
-          if i.prim_type == 2 { // Line
-              i.pos_b += offset;
-          }
-          self.instances.push(i);
+    for instance in &snapshot.instances {
+      let mut i = *instance;
+      i.pos_a += offset;
+      if i.prim_type == 2 {
+        // Line
+        i.pos_b += offset;
       }
+      self.instances.push(i);
+    }
 
-      for batch in &snapshot.batches {
-          let mut b = batch.clone();
-          b.range.start += start_instance;
-          b.range.end += start_instance;
-          self.batches.push(b);
-      }
+    for batch in &snapshot.batches {
+      let mut b = batch.clone();
+      b.range.start += start_instance;
+      b.range.end += start_instance;
+      self.batches.push(b);
+    }
   }
 }
 
 #[derive(Clone, Debug)]
 pub struct PrimitiveSnapshot {
-    pub instances: Vec<Instance>,
-    pub batches: Vec<Batch>,
+  pub instances: Vec<Instance>,
+  pub batches: Vec<Batch>,
 }

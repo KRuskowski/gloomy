@@ -73,9 +73,9 @@ pub enum TrackSize {
 }
 
 impl Default for TrackSize {
-    fn default() -> Self {
-        Self::Auto
-    }
+  fn default() -> Self {
+    Self::Auto
+  }
 }
 
 /// complete Layout configuration for a container.

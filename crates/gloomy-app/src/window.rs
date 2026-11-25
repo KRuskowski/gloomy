@@ -43,8 +43,13 @@ impl GloomyWindow {
     };
     surface.configure(device, &config);
 
-    let renderer =
-      GloomyRenderer::new(device, format, config.width, config.height, window.scale_factor() as f32);
+    let renderer = GloomyRenderer::new(
+      device,
+      format,
+      config.width,
+      config.height,
+      window.scale_factor() as f32,
+    );
 
     Ok(Self { window, surface, config, renderer })
   }
@@ -63,7 +68,12 @@ impl GloomyWindow {
     self.config.width = width;
     self.config.height = height;
     self.surface.configure(device, &self.config);
-    self.renderer.resize(queue, width, height, self.window.scale_factor() as f32);
+    self.renderer.resize(
+      queue,
+      width,
+      height,
+      self.window.scale_factor() as f32,
+    );
   }
 
   /// Renders a frame.
@@ -80,11 +90,16 @@ impl GloomyWindow {
     let width = output.texture.width();
     let height = output.texture.height();
     if width != self.config.width || height != self.config.height {
-        log::warn!("Surface size mismatch! Config: {}x{}, Texture: {}x{}. Resizing renderer.", 
+      log::warn!("Surface size mismatch! Config: {}x{}, Texture: {}x{}. Resizing renderer.", 
                    self.config.width, self.config.height, width, height);
-        self.config.width = width;
-        self.config.height = height;
-        self.renderer.resize(queue, width, height, self.window.scale_factor() as f32);
+      self.config.width = width;
+      self.config.height = height;
+      self.renderer.resize(
+        queue,
+        width,
+        height,
+        self.window.scale_factor() as f32,
+      );
     }
 
     self.renderer.prepare(device, queue);

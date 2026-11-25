@@ -31,10 +31,7 @@ fn make_container(id: Option<&str>, children: Vec<Widget>) -> Widget {
 fn test_find_widget_mut_container_id() {
   let mut root = make_container(Some("target"), vec![]);
   let found = find_widget_mut(&mut root, "target");
-  assert!(
-    found.is_some(),
-    "find_widget_mut must find a container by id"
-  );
+  assert!(found.is_some(), "find_widget_mut must find a container by id");
 }
 
 // Regression: Container id lookup must recurse into nested containers.
@@ -43,20 +40,14 @@ fn test_find_widget_mut_nested_container_id() {
   let inner = make_container(Some("inner"), vec![]);
   let mut root = make_container(Some("root"), vec![inner]);
   let found = find_widget_mut(&mut root, "inner");
-  assert!(
-    found.is_some(),
-    "find_widget_mut must find nested container by id"
-  );
+  assert!(found.is_some(), "find_widget_mut must find nested container by id");
 }
 
 #[test]
 fn test_find_widget_mut_nonexistent_returns_none() {
   let mut root = make_container(Some("root"), vec![]);
   let found = find_widget_mut(&mut root, "nonexistent");
-  assert!(
-    found.is_none(),
-    "find_widget_mut must return None for unknown id"
-  );
+  assert!(found.is_none(), "find_widget_mut must return None for unknown id");
 }
 
 // Container with no id must not match any search id.
@@ -64,8 +55,5 @@ fn test_find_widget_mut_nonexistent_returns_none() {
 fn test_find_widget_mut_unnamed_container_not_matched() {
   let mut root = make_container(None, vec![]);
   let found = find_widget_mut(&mut root, "anything");
-  assert!(
-    found.is_none(),
-    "unnamed container must not match any id"
-  );
+  assert!(found.is_none(), "unnamed container must not match any id");
 }

@@ -3401,32 +3401,6 @@ pub fn handle_interactions(
 ) -> bool {
   let mut changed = false;
 
-  // DEBUG: Log rendering
-  if let Widget::Spacer { .. } = widget {
-    // skip spacers
-  } else {
-    match widget {
-      Widget::Container { bounds, id, .. } => {
-        if bounds.width > 0.0 {
-          println!("Render Container {:?} {:?}", id, bounds);
-        }
-      }
-      Widget::Label { x, y, width, height, text, .. } => {
-        println!("Render Label '{}' at {},{} {}x{}", text, x, y, width, height)
-      }
-      Widget::KpiCard { bounds, title, .. } => {
-        println!("Render KpiCard '{}' {:?}", title, bounds)
-      }
-      Widget::Button { bounds, text, .. } => {
-        println!("Render Button '{}' {:?}", text, bounds)
-      }
-      Widget::ListView { bounds, items, .. } => {
-        println!("Render ListView ({} items) {:?}", items.len(), bounds)
-      }
-      _ => {}
-    }
-  }
-
   match widget {
     Widget::Tab { id: wid, selected, tabs, .. } => {
       if let Some(ref clicked) = ctx.clicked_id {

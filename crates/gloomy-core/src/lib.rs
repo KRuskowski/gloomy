@@ -15,6 +15,7 @@ pub mod datagrid;
 pub mod headless;
 pub mod image_renderer;
 pub mod interaction;
+pub mod key_chord;
 pub mod kpi;
 pub mod layout;
 pub mod layout_engine;

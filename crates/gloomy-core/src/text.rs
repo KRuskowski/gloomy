@@ -68,6 +68,8 @@ impl FontRegistry {
 /// Text renderer wrapping wgpu_text for TTF rendering.
 pub struct TextRenderer {
   brush: wgpu_text::TextBrush<FontArc>,
+  clip_brushes: HashMap<(u32, u32, u32, u32), wgpu_text::TextBrush<FontArc>>,
+  format: wgpu::TextureFormat,
   fonts: HashMap<String, FontId>,
   font_instances: Vec<FontArc>,
   font_registry: FontRegistry,
@@ -126,6 +128,8 @@ impl TextRenderer {
       fonts,
       font_instances: vec![font],
       font_registry,
+      clip_brushes: HashMap::new(),
+      format,
       width,
       height,
       pending: Vec::new(),
@@ -210,6 +214,8 @@ impl TextRenderer {
       fonts,
       font_instances: all_fonts,
       font_registry,
+      clip_brushes: HashMap::new(),
+      format,
       width,
       height,
       pending: Vec::new(),
@@ -348,6 +354,8 @@ impl TextRenderer {
       fonts,
       font_instances: all_fonts,
       font_registry,
+      clip_brushes: HashMap::new(),
+      format,
       width,
       height,
       pending: Vec::new(),
@@ -422,6 +430,7 @@ impl TextRenderer {
     self.screen_size =
       Vec2::new(width as f32 / scale_factor, height as f32 / scale_factor);
     self.brush.resize_view(width as f32, height as f32, queue);
+    self.clip_brushes.clear();
   }
 
   /// Sets the current scissor rect.
@@ -484,15 +493,7 @@ impl TextRenderer {
     ));
   }
 
-  /// Renders queued text.
-  ///
-  /// All text is queued into glyph_brush in a single call to
-  /// avoid losing glyphs between batches (glyph_brush's
-  /// `process_queued` calls `cleanup_frame` after each
-  /// invocation, which invalidates the previous batch's data).
-  ///
-  /// Scissor clipping is applied via multiple render passes
-  /// that each reuse the same vertex buffer with `draw()`.
+  /// Renders each clip region separately so a pass contains only its own glyphs.
   pub fn render(
     &mut self,
     encoder: &mut wgpu::CommandEncoder,
@@ -508,48 +509,53 @@ impl TextRenderer {
     let width = self.width;
     let height = self.height;
 
-    // Sort by scissor so we can batch render passes.
     self.pending.sort_by(|a, b| b.4.cmp(&a.4));
-
-    // Queue ALL sections in one call so glyph_brush
-    // produces a single vertex buffer with all glyphs.
-    let all_sections: Vec<Section> = self
-      .pending
-      .iter()
-      .map(|(text, pos, size, color, _scissor, align, font_name, bounds_w)| {
-        let font_id = font_name
-          .as_deref()
-          .and_then(|name| self.fonts.get(name))
-          .copied()
-          .unwrap_or(FontId(0));
-        let scaled_x = pos.x * scale;
-        let scaled_y = pos.y * scale;
-        let scaled_size = size * scale;
-        let mut section = Section::default()
-          .add_text(
-            Text::new(text.as_str())
-              .with_scale(scaled_size)
-              .with_color([color.x, color.y, color.z, color.w])
-              .with_font_id(font_id),
-          )
-          .with_screen_position((scaled_x, scaled_y))
-          .with_layout(
-            wgpu_text::glyph_brush::Layout::default().h_align(*align),
-          );
-        if let Some(w) = bounds_w {
-          section = section.with_bounds((w * scale, f32::INFINITY));
+    let pending = std::mem::take(&mut self.pending);
+    let mut start = 0;
+    while start < pending.len() {
+      let scissor = pending[start].4;
+      let mut end = start + 1;
+      while end < pending.len() && pending[end].4 == scissor {
+        end += 1;
+      }
+      let sections = pending[start..end]
+        .iter()
+        .map(|(text, pos, size, color, _, align, font_name, bounds_w)| {
+          let font_id = font_name
+            .as_deref()
+            .and_then(|name| self.fonts.get(name))
+            .copied()
+            .unwrap_or(FontId(0));
+          let mut section = Section::default()
+            .add_text(
+              Text::new(text.as_str())
+                .with_scale(size * scale)
+                .with_color([color.x, color.y, color.z, color.w])
+                .with_font_id(font_id),
+            )
+            .with_screen_position((pos.x * scale, pos.y * scale))
+            .with_layout(
+              wgpu_text::glyph_brush::Layout::default().h_align(*align),
+            );
+          if let Some(w) = bounds_w {
+            section = section.with_bounds((w * scale, f32::INFINITY));
+          }
+          section
+        })
+        .collect::<Vec<_>>();
+      if let Some(rect) = scissor {
+        if !self.clip_brushes.contains_key(&rect) {
+          let brush = BrushBuilder::using_fonts(self.font_instances.clone())
+            .initial_cache_size((2048, 2048))
+            .build(device, width, height, self.format);
+          self.clip_brushes.insert(rect, brush);
         }
-        section
-      })
-      .collect();
-
-    self.brush.queue(device, queue, all_sections).unwrap();
-
-    // Check if any pending items actually use scissors.
-    let has_scissors = self.pending.iter().any(|p| p.4.is_some());
-
-    if !has_scissors {
-      // Fast path: no scissors, single draw with fullscreen.
+      }
+      let brush = match scissor {
+        Some(rect) => self.clip_brushes.get_mut(&rect).unwrap(),
+        None => &mut self.brush,
+      };
+      brush.queue(device, queue, sections).unwrap();
       let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("GloomyTextPass"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -564,55 +570,17 @@ impl TextRenderer {
         timestamp_writes: None,
         occlusion_query_set: None,
       });
-      rpass.set_scissor_rect(0, 0, width, height);
-      self.brush.draw(&mut rpass);
-    } else {
-      // Slow path: draw once per unique scissor rect so
-      // that each render pass clips to its scissor. All
-      // draws use the same vertex buffer — the GPU scissor
-      // clips non-matching glyphs.
-      let mut idx = 0;
-      while idx < self.pending.len() {
-        let scissor = self.pending[idx].4;
-        // Advance past items with same scissor.
-        let mut end = idx + 1;
-        while end < self.pending.len() && self.pending[end].4 == scissor {
-          end += 1;
-        }
-
-        {
-          let mut rpass =
-            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-              label: Some("GloomyTextPass"),
-              color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                  load: wgpu::LoadOp::Load,
-                  store: wgpu::StoreOp::Store,
-                },
-              })],
-              depth_stencil_attachment: None,
-              timestamp_writes: None,
-              occlusion_query_set: None,
-            });
-          if let Some((x, y, w, h)) = scissor {
-            let sx = x.min(width);
-            let sy = y.min(height);
-            let sw = w.min(width - sx);
-            let sh = h.min(height - sy);
-            rpass.set_scissor_rect(sx, sy, sw, sh);
-          } else {
-            rpass.set_scissor_rect(0, 0, width, height);
-          }
-          self.brush.draw(&mut rpass);
-        }
-
-        idx = end;
+      if let Some((x, y, w, h)) = scissor {
+        let sx = x.min(width);
+        let sy = y.min(height);
+        rpass.set_scissor_rect(sx, sy, w.min(width - sx), h.min(height - sy));
+      } else {
+        rpass.set_scissor_rect(0, 0, width, height);
       }
+      brush.draw(&mut rpass);
+      start = end;
     }
 
-    self.pending.clear();
     self.current_scissor = None;
   }
 

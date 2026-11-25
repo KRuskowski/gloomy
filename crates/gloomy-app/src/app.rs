@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use winit::event::{ElementState, Event, MouseButton, WindowEvent};
 use winit::event_loop::EventLoop;
-use winit::keyboard::{Key, NamedKey};
 use winit::window::{WindowBuilder, WindowId};
 
 /// Context passed to the draw callback with GPU resources.
@@ -299,17 +298,7 @@ impl GloomyApp {
         }
 
         if event.state.is_pressed() {
-          match &event.logical_key {
-            Key::Character(c) if c.as_str() == "q" => {
-              elwt.exit();
-            }
-            Key::Named(NamedKey::Escape) => {
-              elwt.exit();
-            }
-            _ => {
-              log::debug!("Key pressed: {:?}", event.logical_key);
-            }
-          }
+          log::debug!("Key pressed: {:?}", event.logical_key);
         }
       }
 

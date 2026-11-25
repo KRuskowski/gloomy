@@ -106,3 +106,9 @@ path = "examples/visual_test.rs"
 [[example]]
 name = "visual_check"
 path = "examples/visual_check.rs"
+
+[[example]]
+name = "render_screenshots"
+path = "examples/render_screenshots.rs"
+# Run the scene tests with `cargo test`.
+test = true

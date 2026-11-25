@@ -1,7 +1,9 @@
 Container(
+    style: (
+        background: Some((0.95, 0.95, 0.95, 1.0)),
+        corner_radii: (8.0, 8.0, 8.0, 8.0),
+    ),
     bounds: (width: 400.0, height: 300.0),
-    background: Some((0.95, 0.95, 0.95, 1.0)),
-    corner_radius: 8.0,
     padding: 20.0,
     layout: (
         direction: Column,

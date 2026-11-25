@@ -23,7 +23,7 @@ Container(
             layout: (
                 direction: Grid(columns: 3),
                 justify_content: Start,
-                align_items: Start,
+                align_items: Stretch,
                 spacing: 20.0,
                 template_columns: [Fr(1.0), Fr(1.0), Fr(1.0)],
             ),

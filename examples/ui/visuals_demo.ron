@@ -1,23 +1,25 @@
 
         Container(
+            style: (background: Some((0.15, 0.15, 0.18, 1.0))),
             layout: (direction: Column, spacing: 10.0),
-            background: Some((0.15, 0.15, 0.18, 1.0)),
             padding: 20.0,
             children: [
-                Label(text: "Visual Polish Demo", size: 24.0, flex: 0.0, padding: 10.0),
+                Label(text: "Visual Polish Demo", size: 24.0, flex: 0.0),
                 Spacer(size: 20.0),
                 
                 // Shadow Demo
                 Container(
-                    width: Some(300.0),
-                    height: Some(100.0),
-                    background: Some((0.2, 0.2, 0.25, 1.0)),
-                    corner_radius: 8.0,
-                    shadow: Some(Shadow(
+                    style: (
+                        background: Some((0.2, 0.2, 0.25, 1.0)),
+                        shadow: Some(Shadow(
                         offset: (0.0, 10.0),
                         blur: 20.0,
                         color: (0.0, 0.0, 0.0, 0.5)
                     )),
+                        corner_radii: (8.0, 8.0, 8.0, 8.0),
+                    ),
+                    width: Some(300.0),
+                    height: Some(100.0),
                     children: [
                         Label(text: "Container with Drop Shadow", size: 18.0, text_align: Center)
                     ]
@@ -27,40 +29,73 @@
                 
                 // Gradient Button
                 Button(
-                    text: "Gradient Button",
-                    action: "grad_btn",
-                    bounds: (width: 200.0, height: 50.0),
-                    corner_radius: 25.0,
-                    gradient: Some(Gradient(
+                    style: (
+                        idle: (
+                            background: Some((0.2, 0.2, 0.25, 1.0)),
+                            gradient: Some(Gradient(
                         start: (0.0, 0.4, 0.8, 1.0), // Blue
                         end: (0.0, 0.2, 0.5, 1.0)    // Dark Blue
                     )),
-                    shadow: Some(Shadow(
+                            shadow: Some(Shadow(
                         offset: (0.0, 5.0),
                         blur: 10.0,
                         color: (0.0, 0.0, 0.0, 0.4)
-                    ))
+                    )),
+                            corner_radii: (25.0, 25.0, 25.0, 25.0),
+                        ),
+                        hover: (
+                            background: Some((0.28, 0.28, 0.34, 1.0)),
+                            gradient: Some(Gradient(
+                        start: (0.0, 0.4, 0.8, 1.0), // Blue
+                        end: (0.0, 0.2, 0.5, 1.0)    // Dark Blue
+                    )),
+                            shadow: Some(Shadow(
+                        offset: (0.0, 5.0),
+                        blur: 10.0,
+                        color: (0.0, 0.0, 0.0, 0.4)
+                    )),
+                            corner_radii: (25.0, 25.0, 25.0, 25.0),
+                        ),
+                        active: (
+                            background: Some((0.16, 0.16, 0.2, 1.0)),
+                            gradient: Some(Gradient(
+                        start: (0.0, 0.4, 0.8, 1.0), // Blue
+                        end: (0.0, 0.2, 0.5, 1.0)    // Dark Blue
+                    )),
+                            shadow: Some(Shadow(
+                        offset: (0.0, 5.0),
+                        blur: 10.0,
+                        color: (0.0, 0.0, 0.0, 0.4)
+                    )),
+                            corner_radii: (25.0, 25.0, 25.0, 25.0),
+                        ),
+                        text_color: (0.9, 0.9, 0.9, 1.0),
+                    ),
+                    text: "Gradient Button",
+                    action: "grad_btn",
+                    bounds: (width: 200.0, height: 50.0)
                 ),
                 
                 Spacer(size: 40.0),
                 
                  // Soft Border / Glow
                 Container(
-                    width: Some(300.0),
-                    height: Some(100.0),
-                    background: Some((0.1, 0.1, 0.1, 1.0)),
-                    border: Some(Border(
+                    style: (
+                        background: Some((0.1, 0.1, 0.1, 1.0)),
+                        border: Some(Border(
                         width: 2.0,
                         color: (1.0, 0.5, 0.0, 1.0),
                         style: Solid
                     )),
-                    corner_radius: 12.0,
-                    // Simulate glow with shadow?
-                    shadow: Some(Shadow(
+                        shadow: Some(Shadow(
                         offset: (0.0, 0.0),
                         blur: 15.0,
                         color: (1.0, 0.5, 0.0, 0.3)
                     )),
+                        corner_radii: (12.0, 12.0, 12.0, 12.0),
+                    ),
+                    width: Some(300.0),
+                    height: Some(100.0),
                     children: [
                          Label(text: "Glow Effect (Shadow + Border)", size: 16.0, text_align: Center)
                     ]

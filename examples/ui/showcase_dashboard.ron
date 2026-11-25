@@ -1,10 +1,10 @@
 Container(
+    padding: 40.0,
     layout: (
             direction: Column, 
             justify_content: Start, 
             align_items: Start, 
-            padding: 40.0, 
-            gap: 40.0
+            spacing: 40.0
     ),
     flex: 1.0, 
     children: [
@@ -17,7 +17,7 @@ Container(
         ),
          // KPI Section
         Container(
-            layout: (direction: Row, justify_content: Center, gap: 20.0),
+            layout: (direction: Row, justify_content: Center, spacing: 20.0),
             children: [
                 KpiCard(
                     title: "Total Revenue", 
@@ -46,9 +46,12 @@ Container(
         // Placeholder for a list or grid
         // Activity Log DataGrid
         Container(
-             bounds: (width: 800.0, height: 300.0),
-             background: Some((0.15, 0.15, 0.18, 1.0)),
-             corner_radius: 8.0,
+             style: (
+                 background: Some((0.15, 0.15, 0.18, 1.0)),
+                 corner_radii: (8.0, 8.0, 8.0, 8.0),
+             ),
+             width: Some(800.0),
+             height: Some(300.0),
              padding: 0.0,
              children: [
                  DataGrid(
@@ -69,10 +72,10 @@ Container(
                      style: (
                          header_background: (0.12, 0.12, 0.14, 1.0),
                          header_text_color: (0.7, 0.7, 0.75, 1.0),
-                         row_background_odd: (0.15, 0.15, 0.18, 1.0), 
-                         row_background_even: (0.17, 0.17, 0.20, 1.0),
+                         alt_row_background: (0.15, 0.15, 0.18, 1.0), 
+                         row_background: (0.17, 0.17, 0.20, 1.0),
                          selected_background: (0.2, 0.3, 0.5, 0.5),
-                         border_color: (0.25, 0.25, 0.28, 1.0)
+                         grid_line_color: (0.25, 0.25, 0.28, 1.0)
                      )
                  )
              ]

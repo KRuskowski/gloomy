@@ -1,9 +1,9 @@
 Container(
+    style: (background: Some((0.15, 0.15, 0.18, 1.0))),
     bounds: (width: 800.0, height: 600.0),
-    background: Some((0.15, 0.15, 0.18, 1.0)),
+    padding: 40.0,
     layout: (
         direction: Column,
-        padding: 40.0,
         align_items: Center,
         spacing: 20.0,
     ),
@@ -18,12 +18,13 @@ Container(
         
         // Bordered Container
         Container(
-            bounds: (width: 400.0, height: 100.0),
-            background: Some((0.2, 0.2, 0.25, 1.0)),
-            border_width: 2.0,
-            border_color: Some((1.0, 0.8, 0.0, 1.0)), // Gold border
-            // corner_radius: 12.0, (Use per-corner instead)
-            corner_radii: Some((12.0, 4.0, 12.0, 4.0)), // TR, BR, TL, BL
+            style: (
+                background: Some((0.2, 0.2, 0.25, 1.0)),
+                border: Some((width: 2.0, color: (1.0, 0.8, 0.0, 1.0))),
+                corner_radii: (12.0, 4.0, 12.0, 4.0),
+            ),
+            width: Some(400.0),
+            height: Some(100.0),
             padding: 20.0,
             layout: (align_items: Center, justify_content: Center, direction: Column),
             children: [
@@ -38,20 +39,47 @@ Container(
              layout: (direction: Row, spacing: 15.0),
              children: [
                  Button(
+                     style: (
+                         idle: (
+                             background: Some((0.3, 0.3, 0.8, 1.0)),
+                             corner_radii: (6.0, 6.0, 6.0, 6.0),
+                         ),
+                         hover: (
+                             background: Some((0.39, 0.39, 0.97, 1.0)),
+                             corner_radii: (6.0, 6.0, 6.0, 6.0),
+                         ),
+                         active: (
+                             background: Some((0.24, 0.24, 0.64, 1.0)),
+                             corner_radii: (6.0, 6.0, 6.0, 6.0),
+                         ),
+                         text_color: (0.9, 0.9, 0.9, 1.0),
+                     ),
                      text: "Normal",
                      action: "btn1",
                      bounds: (width: 100.0, height: 40.0),
-                     background: (0.3, 0.3, 0.8, 1.0),
-                     corner_radius: 6.0,
                  ),
                  Button(
+                     style: (
+                         idle: (
+                             background: Some((0.3, 0.3, 0.3, 1.0)),
+                             border: Some((width: 2.0, color: (1.0, 1.0, 1.0, 1.0))),
+                             corner_radii: (6.0, 6.0, 6.0, 6.0),
+                         ),
+                         hover: (
+                             background: Some((0.39, 0.39, 0.39, 1.0)),
+                             border: Some((width: 2.0, color: (1.0, 1.0, 1.0, 1.0))),
+                             corner_radii: (6.0, 6.0, 6.0, 6.0),
+                         ),
+                         active: (
+                             background: Some((0.24, 0.24, 0.24, 1.0)),
+                             border: Some((width: 2.0, color: (1.0, 1.0, 1.0, 1.0))),
+                             corner_radii: (6.0, 6.0, 6.0, 6.0),
+                         ),
+                         text_color: (0.9, 0.9, 0.9, 1.0),
+                     ),
                      text: "Bordered",
                      action: "btn2",
                      bounds: (width: 100.0, height: 40.0),
-                     background: (0.3, 0.3, 0.3, 1.0),
-                     border_width: 2.0,
-                     border_color: Some((1.0, 1.0, 1.0, 1.0)),
-                     corner_radius: 6.0,
                  ),
              ]
         ),
@@ -60,31 +88,70 @@ Container(
         
         // Inputs with alignment
         TextInput(
+             style: (
+                 idle: (
+                     background: Some((0.1, 0.1, 0.12, 1.0)),
+                     border: Some((width: 1.0, color: (0.5, 0.5, 0.5, 1.0))),
+                     corner_radii: (4.0, 4.0, 4.0, 4.0),
+                 ),
+                 focused: (
+                     background: Some((0.15, 0.15, 0.18, 1.0)),
+                     border: Some((width: 1.0, color: (0.2, 0.5, 0.9, 1.0))),
+                     corner_radii: (4.0, 4.0, 4.0, 4.0),
+                 ),
+                 placeholder_color: (0.5, 0.5, 0.5, 1.0),
+                 text_color: (0.9, 0.9, 0.9, 1.0),
+                 cursor_color: (0.2, 0.5, 0.9, 1.0),
+             ),
              id: "input1",
              value: "Left Aligned",
              font_size: 16.0,
              text_align: Left,
              width: 300.0, height: 40.0,
-             border_width: 1.0,
-             border_color: Some((0.5, 0.5, 0.5, 1.0)),
         ),
         TextInput(
+             style: (
+                 idle: (
+                     background: Some((0.1, 0.1, 0.12, 1.0)),
+                     border: Some((width: 1.0, color: (0.5, 0.5, 0.5, 1.0))),
+                     corner_radii: (4.0, 4.0, 4.0, 4.0),
+                 ),
+                 focused: (
+                     background: Some((0.15, 0.15, 0.18, 1.0)),
+                     border: Some((width: 1.0, color: (0.2, 0.5, 0.9, 1.0))),
+                     corner_radii: (4.0, 4.0, 4.0, 4.0),
+                 ),
+                 placeholder_color: (0.5, 0.5, 0.5, 1.0),
+                 text_color: (0.9, 0.9, 0.9, 1.0),
+                 cursor_color: (0.2, 0.5, 0.9, 1.0),
+             ),
              id: "input2",
              value: "Centered",
              font_size: 16.0,
              text_align: Center,
              width: 300.0, height: 40.0,
-             border_width: 1.0,
-             border_color: Some((0.5, 0.5, 0.5, 1.0)),
         ),
         TextInput(
+             style: (
+                 idle: (
+                     background: Some((0.1, 0.1, 0.12, 1.0)),
+                     border: Some((width: 1.0, color: (0.5, 0.5, 0.5, 1.0))),
+                     corner_radii: (4.0, 4.0, 4.0, 4.0),
+                 ),
+                 focused: (
+                     background: Some((0.15, 0.15, 0.18, 1.0)),
+                     border: Some((width: 1.0, color: (0.2, 0.5, 0.9, 1.0))),
+                     corner_radii: (4.0, 4.0, 4.0, 4.0),
+                 ),
+                 placeholder_color: (0.5, 0.5, 0.5, 1.0),
+                 text_color: (0.9, 0.9, 0.9, 1.0),
+                 cursor_color: (0.2, 0.5, 0.9, 1.0),
+             ),
              id: "input3",
              value: "Right Aligned",
              font_size: 16.0,
              text_align: Right,
              width: 300.0, height: 40.0,
-             border_width: 1.0,
-             border_color: Some((0.5, 0.5, 0.5, 1.0)),
         ),
     ]
 )

@@ -1,6 +1,6 @@
 Container(
+    style: (background: Some((0.1, 0.1, 0.12, 1.0))),
     bounds: (width: 800.0, height: 600.0),
-    background: Some((0.1, 0.1, 0.12, 1.0)),
     layout: (
         direction: Column,
         justify_content: Start,
@@ -9,8 +9,8 @@ Container(
     children: [
         // Title Bar
         Container(
+            style: (background: Some((0.15, 0.15, 0.18, 1.0))),
             height: Some(60.0),
-            background: Some((0.15, 0.15, 0.18, 1.0)),
             padding: 15.0,
             layout: (
                 direction: Row,
@@ -20,21 +20,32 @@ Container(
             children: [
                 Label(text: "System Monitor", size: 24.0, color: (1.0, 1.0, 1.0, 1.0)),
                 Button(
+                    style: (
+                        idle: (
+                            background: Some((0.2, 0.2, 0.25, 1.0)),
+                            corner_radii: (4.0, 4.0, 4.0, 4.0),
+                        ),
+                        hover: (
+                            background: Some((0.25, 0.25, 0.3, 1.0)),
+                            corner_radii: (4.0, 4.0, 4.0, 4.0),
+                        ),
+                        active: (
+                            background: Some((0.3, 0.3, 0.35, 1.0)),
+                            corner_radii: (4.0, 4.0, 4.0, 4.0),
+                        ),
+                        text_color: (0.9, 0.9, 0.9, 1.0),
+                    ),
                     text: "Settings",
                     action: "settings",
-                    bounds: (width: 100.0, height: 35.0),
-                    background: (0.2, 0.2, 0.25, 1.0),
-                    hover_color: (0.25, 0.25, 0.3, 1.0),
-                    active_color: (0.3, 0.3, 0.35, 1.0),
-                    corner_radius: 4.0
+                    bounds: (width: 100.0, height: 35.0)
                 )
             ]
         ),
 
         // Table Header
         Container(
+            style: (background: Some((0.2, 0.2, 0.22, 1.0))),
             height: Some(40.0),
-            background: Some((0.2, 0.2, 0.22, 1.0)),
             layout: (
                 direction: Grid(columns: 4),
                 template_columns: [Fr(2.0), Fr(1.0), Fr(1.0), Fr(1.5)],
@@ -42,18 +53,18 @@ Container(
                 align_items: Stretch, // Ensure cells fill height
             ),
             children: [
-                Container(padding: 10.0, background: Some((0.2, 0.2, 0.22, 1.0)), children:[Label(text: "PROCESS NAME", size: 14.0, color: (0.7, 0.7, 0.7, 1.0))]),
-                Container(padding: 10.0, background: Some((0.2, 0.2, 0.22, 1.0)), children:[Label(text: "PID", size: 14.0, color: (0.7, 0.7, 0.7, 1.0))]),
-                Container(padding: 10.0, background: Some((0.2, 0.2, 0.22, 1.0)), children:[Label(text: "CPU %", size: 14.0, color: (0.7, 0.7, 0.7, 1.0))]),
-                Container(padding: 10.0, background: Some((0.2, 0.2, 0.22, 1.0)), children:[Label(text: "MEMORY", size: 14.0, color: (0.7, 0.7, 0.7, 1.0))]),
+                Container(style: (background: Some((0.2, 0.2, 0.22, 1.0))),padding: 10.0, children:[Label(text: "PROCESS NAME", size: 14.0, color: (0.7, 0.7, 0.7, 1.0))]),
+                Container(style: (background: Some((0.2, 0.2, 0.22, 1.0))),padding: 10.0, children:[Label(text: "PID", size: 14.0, color: (0.7, 0.7, 0.7, 1.0))]),
+                Container(style: (background: Some((0.2, 0.2, 0.22, 1.0))),padding: 10.0, children:[Label(text: "CPU %", size: 14.0, color: (0.7, 0.7, 0.7, 1.0))]),
+                Container(style: (background: Some((0.2, 0.2, 0.22, 1.0))),padding: 10.0, children:[Label(text: "MEMORY", size: 14.0, color: (0.7, 0.7, 0.7, 1.0))]),
             ]
         ),
 
         // Scrollable Table Body
         Container(
+            style: (background: Some((0.12, 0.12, 0.14, 1.0))),
             flex: 1.0,
             scrollable: true,
-            background: Some((0.12, 0.12, 0.14, 1.0)),
             padding: 0.0,
             layout: (
                direction: Column, // List of Rows
@@ -70,10 +81,10 @@ Container(
                        align_items: Stretch,
                    ),
                    children: [
-                       Container(padding: 10.0, background: Some((0.15, 0.15, 0.17, 1.0)), children:[Label(text: "gloomy_renderer", size: 16.0)]),
-                       Container(padding: 10.0, background: Some((0.15, 0.15, 0.17, 1.0)), children:[Label(text: "1352", size: 16.0, color: (0.6, 0.8, 1.0, 1.0))]),
-                       Container(padding: 10.0, background: Some((0.15, 0.15, 0.17, 1.0)), children:[Label(text: "4.2%", size: 16.0)]),
-                       Container(padding: 10.0, background: Some((0.15, 0.15, 0.17, 1.0)), children:[Label(text: "154 MB", size: 16.0)]),
+                       Container(style: (background: Some((0.15, 0.15, 0.17, 1.0))),padding: 10.0, children:[Label(text: "gloomy_renderer", size: 16.0)]),
+                       Container(style: (background: Some((0.15, 0.15, 0.17, 1.0))),padding: 10.0, children:[Label(text: "1352", size: 16.0, color: (0.6, 0.8, 1.0, 1.0))]),
+                       Container(style: (background: Some((0.15, 0.15, 0.17, 1.0))),padding: 10.0, children:[Label(text: "4.2%", size: 16.0)]),
+                       Container(style: (background: Some((0.15, 0.15, 0.17, 1.0))),padding: 10.0, children:[Label(text: "154 MB", size: 16.0)]),
                    ]
                ),
                // Row 2
@@ -86,10 +97,10 @@ Container(
                        align_items: Stretch,
                    ),
                    children: [
-                       Container(padding: 10.0, background: Some((0.14, 0.14, 0.16, 1.0)), children:[Label(text: "wgpu_server", size: 16.0)]),
-                       Container(padding: 10.0, background: Some((0.14, 0.14, 0.16, 1.0)), children:[Label(text: "892", size: 16.0, color: (0.6, 0.8, 1.0, 1.0))]),
-                       Container(padding: 10.0, background: Some((0.14, 0.14, 0.16, 1.0)), children:[Label(text: "0.8%", size: 16.0)]),
-                       Container(padding: 10.0, background: Some((0.14, 0.14, 0.16, 1.0)), children:[Label(text: "45 MB", size: 16.0)]),
+                       Container(style: (background: Some((0.14, 0.14, 0.16, 1.0))),padding: 10.0, children:[Label(text: "wgpu_server", size: 16.0)]),
+                       Container(style: (background: Some((0.14, 0.14, 0.16, 1.0))),padding: 10.0, children:[Label(text: "892", size: 16.0, color: (0.6, 0.8, 1.0, 1.0))]),
+                       Container(style: (background: Some((0.14, 0.14, 0.16, 1.0))),padding: 10.0, children:[Label(text: "0.8%", size: 16.0)]),
+                       Container(style: (background: Some((0.14, 0.14, 0.16, 1.0))),padding: 10.0, children:[Label(text: "45 MB", size: 16.0)]),
                    ]
                ),
                 // Row 3
@@ -102,10 +113,10 @@ Container(
                        align_items: Stretch,
                    ),
                    children: [
-                       Container(padding: 10.0, background: Some((0.15, 0.15, 0.17, 1.0)), children:[Label(text: "nav_system", size: 16.0)]),
-                       Container(padding: 10.0, background: Some((0.15, 0.15, 0.17, 1.0)), children:[Label(text: "4421", size: 16.0, color: (0.6, 0.8, 1.0, 1.0))]),
-                       Container(padding: 10.0, background: Some((0.15, 0.15, 0.17, 1.0)), children:[Label(text: "12.1%", size: 16.0)]),
-                       Container(padding: 10.0, background: Some((0.15, 0.15, 0.17, 1.0)), children:[Label(text: "892 MB", size: 16.0)]),
+                       Container(style: (background: Some((0.15, 0.15, 0.17, 1.0))),padding: 10.0, children:[Label(text: "nav_system", size: 16.0)]),
+                       Container(style: (background: Some((0.15, 0.15, 0.17, 1.0))),padding: 10.0, children:[Label(text: "4421", size: 16.0, color: (0.6, 0.8, 1.0, 1.0))]),
+                       Container(style: (background: Some((0.15, 0.15, 0.17, 1.0))),padding: 10.0, children:[Label(text: "12.1%", size: 16.0)]),
+                       Container(style: (background: Some((0.15, 0.15, 0.17, 1.0))),padding: 10.0, children:[Label(text: "892 MB", size: 16.0)]),
                    ]
                ),
                 // Row 4
@@ -118,10 +129,10 @@ Container(
                        align_items: Stretch,
                    ),
                    children: [
-                       Container(padding: 10.0, background: Some((0.14, 0.14, 0.16, 1.0)), children:[Label(text: "audio_daemon", size: 16.0)]),
-                       Container(padding: 10.0, background: Some((0.14, 0.14, 0.16, 1.0)), children:[Label(text: "112", size: 16.0, color: (0.6, 0.8, 1.0, 1.0))]),
-                       Container(padding: 10.0, background: Some((0.14, 0.14, 0.16, 1.0)), children:[Label(text: "0.1%", size: 16.0)]),
-                       Container(padding: 10.0, background: Some((0.14, 0.14, 0.16, 1.0)), children:[Label(text: "12 MB", size: 16.0)]),
+                       Container(style: (background: Some((0.14, 0.14, 0.16, 1.0))),padding: 10.0, children:[Label(text: "audio_daemon", size: 16.0)]),
+                       Container(style: (background: Some((0.14, 0.14, 0.16, 1.0))),padding: 10.0, children:[Label(text: "112", size: 16.0, color: (0.6, 0.8, 1.0, 1.0))]),
+                       Container(style: (background: Some((0.14, 0.14, 0.16, 1.0))),padding: 10.0, children:[Label(text: "0.1%", size: 16.0)]),
+                       Container(style: (background: Some((0.14, 0.14, 0.16, 1.0))),padding: 10.0, children:[Label(text: "12 MB", size: 16.0)]),
                    ]
                ),
                // Duplicate rows to test scrolling
@@ -134,10 +145,10 @@ Container(
                        align_items: Stretch,
                    ),
                    children: [
-                       Container(padding: 10.0, background: Some((0.15, 0.15, 0.17, 1.0)), children:[Label(text: "network_mgr", size: 16.0)]),
-                       Container(padding: 10.0, background: Some((0.15, 0.15, 0.17, 1.0)), children:[Label(text: "331", size: 16.0, color: (0.6, 0.8, 1.0, 1.0))]),
-                       Container(padding: 10.0, background: Some((0.15, 0.15, 0.17, 1.0)), children:[Label(text: "1.5%", size: 16.0)]),
-                       Container(padding: 10.0, background: Some((0.15, 0.15, 0.17, 1.0)), children:[Label(text: "88 MB", size: 16.0)]),
+                       Container(style: (background: Some((0.15, 0.15, 0.17, 1.0))),padding: 10.0, children:[Label(text: "network_mgr", size: 16.0)]),
+                       Container(style: (background: Some((0.15, 0.15, 0.17, 1.0))),padding: 10.0, children:[Label(text: "331", size: 16.0, color: (0.6, 0.8, 1.0, 1.0))]),
+                       Container(style: (background: Some((0.15, 0.15, 0.17, 1.0))),padding: 10.0, children:[Label(text: "1.5%", size: 16.0)]),
+                       Container(style: (background: Some((0.15, 0.15, 0.17, 1.0))),padding: 10.0, children:[Label(text: "88 MB", size: 16.0)]),
                    ]
                ),
                Container(
@@ -149,21 +160,21 @@ Container(
                        align_items: Stretch,
                    ),
                    children: [
-                       Container(padding: 10.0, background: Some((0.14, 0.14, 0.16, 1.0)), children:[Label(text: "kernel_task", size: 16.0)]),
-                       Container(padding: 10.0, background: Some((0.14, 0.14, 0.16, 1.0)), children:[Label(text: "0", size: 16.0, color: (0.6, 0.8, 1.0, 1.0))]),
-                       Container(padding: 10.0, background: Some((0.14, 0.14, 0.16, 1.0)), children:[Label(text: "0.0%", size: 16.0)]),
-                       Container(padding: 10.0, background: Some((0.14, 0.14, 0.16, 1.0)), children:[Label(text: "Unknown", size: 16.0)]),
+                       Container(style: (background: Some((0.14, 0.14, 0.16, 1.0))),padding: 10.0, children:[Label(text: "kernel_task", size: 16.0)]),
+                       Container(style: (background: Some((0.14, 0.14, 0.16, 1.0))),padding: 10.0, children:[Label(text: "0", size: 16.0, color: (0.6, 0.8, 1.0, 1.0))]),
+                       Container(style: (background: Some((0.14, 0.14, 0.16, 1.0))),padding: 10.0, children:[Label(text: "0.0%", size: 16.0)]),
+                       Container(style: (background: Some((0.14, 0.14, 0.16, 1.0))),padding: 10.0, children:[Label(text: "Unknown", size: 16.0)]),
                    ]
                ),
                // Filler to force scroll
-               Container(height: Some(400.0), background: Some((0.1, 0.1, 0.1, 0.0)), children:[]),
+               Container(style: (background: Some((0.1, 0.1, 0.1, 0.0))),height: Some(400.0), children:[]),
             ]
         ),
         
         // Footer
         Container(
+            style: (background: Some((0.2, 0.2, 0.22, 1.0))),
             height: Some(30.0),
-            background: Some((0.2, 0.2, 0.22, 1.0)),
             padding: 5.0,
             layout: (
                 direction: Row,

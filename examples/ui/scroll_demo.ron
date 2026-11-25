@@ -1,9 +1,9 @@
 Container(
+    style: (background: Some((0.1, 0.1, 0.12, 1.0))),
     bounds: (width: 800.0, height: 600.0),
-    background: Some((0.1, 0.1, 0.12, 1.0)),
+    padding: 20.0,
     layout: (
         direction: Column,
-        padding: 20.0,
         align_items: Center,
         justify_content: Start,
         spacing: 20.0,
@@ -17,14 +17,17 @@ Container(
         
         // Scrollable region
         Container(
+            style: (
+                background: Some((0.2, 0.2, 0.25, 1.0)),
+                corner_radii: (8.0, 8.0, 8.0, 8.0),
+            ),
             id: Some("scroll_view"),
             scrollable: true,
-            bounds: (width: 400.0, height: 300.0),
-            background: Some((0.2, 0.2, 0.25, 1.0)),
-            corner_radius: 8.0,
+            width: Some(400.0),
+            height: Some(300.0),
+            padding: 10.0,
             layout: (
                 direction: Column,
-                padding: 10.0,
                 spacing: 10.0,
                 align_items: Stretch,
             ),
@@ -48,11 +51,24 @@ Container(
         ),
         
         Button(
+            style: (
+                idle: (
+                    background: Some((0.3, 0.5, 0.8, 1.0)),
+                    corner_radii: (6.0, 6.0, 6.0, 6.0),
+                ),
+                hover: (
+                    background: Some((0.39, 0.62, 0.97, 1.0)),
+                    corner_radii: (6.0, 6.0, 6.0, 6.0),
+                ),
+                active: (
+                    background: Some((0.24, 0.4, 0.64, 1.0)),
+                    corner_radii: (6.0, 6.0, 6.0, 6.0),
+                ),
+                text_color: (0.9, 0.9, 0.9, 1.0),
+            ),
             text: "Reset Scroll",
             action: "reset",
             bounds: (width: 150.0, height: 40.0),
-            background: (0.3, 0.5, 0.8, 1.0),
-            corner_radius: 6.0,
         )
     ]
 )

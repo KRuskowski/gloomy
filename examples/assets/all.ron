@@ -25,7 +25,7 @@ Container(
             children: [
                 TextInput(id: "txt1", value: "Text Input", placeholder: "Type here..."),
                 NumberInput(id: "num1", value: 42.0),
-                Autocomplete(id: "auto1", value: "", options: ["Option A", "Option B"]),
+                Autocomplete(id: "auto1", value: "", suggestions: ["Option A", "Option B"]),
             ]
         ),
         

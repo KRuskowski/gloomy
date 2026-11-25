@@ -1,12 +1,12 @@
 Container(
+    style: (background: Some((0.05, 0.05, 0.08, 1.0))),
     bounds: (width: 1024.0, height: 768.0),
-    background: Some((0.05, 0.05, 0.08, 1.0)),
+    padding: 40.0,
     layout: (
         direction: Column, 
         justify_content: Start, 
         align_items: Center, 
-        padding: 40.0, 
-        gap: 40.0
+        spacing: 40.0
     ),
     children: [
         // Header
@@ -20,7 +20,7 @@ Container(
 
         // KPI Section
         Container(
-            layout: (direction: Row, justify_content: Center, gap: 20.0),
+            layout: (direction: Row, justify_content: Center, spacing: 20.0),
             children: [
                 KpiCard(
                     title: "Total Revenue", 
@@ -47,17 +47,20 @@ Container(
 
         // Form Section
         Container(
-            bounds: (width: 880.0, height: 300.0),
-            background: Some((0.1, 0.1, 0.12, 1.0)),
-            corner_radius: 12.0,
+            style: (
+                background: Some((0.1, 0.1, 0.12, 1.0)),
+                corner_radii: (12.0, 12.0, 12.0, 12.0),
+            ),
+            width: Some(880.0),
+            height: Some(300.0),
             padding: 30.0,
-            layout: (direction: Column, justify_content: Start, align_items: Start, gap: 20.0),
+            layout: (direction: Column, justify_content: Start, align_items: Start, spacing: 20.0),
             children: [
                 Label(text: "User Configuration", size: 24.0, color: (0.9, 0.9, 0.9, 1.0)),
                 
                 // Row 1: Inputs
                 Container(
-                    layout: (direction: Row, align_items: Center, gap: 20.0),
+                    layout: (direction: Row, align_items: Center, spacing: 20.0),
                     children: [
                         TextInput(
                             id: "username",
@@ -78,13 +81,13 @@ Container(
 
                 // Row 2: Toggles
                 Container(
-                    layout: (direction: Row, align_items: Center, gap: 30.0),
+                    layout: (direction: Row, align_items: Center, spacing: 30.0),
                     children: [
-                        Container(layout: (direction: Row, align_items: Center, gap: 10.0), children: [
+                        Container(layout: (direction: Row, align_items: Center, spacing: 10.0), children: [
                             ToggleSwitch(id: "notifications", checked: true),
                             Label(text: "Enable Notifications", size: 16.0)
                         ]),
-                        Container(layout: (direction: Row, align_items: Center, gap: 10.0), children: [
+                        Container(layout: (direction: Row, align_items: Center, spacing: 10.0), children: [
                             Checkbox(id: "terms", checked: false),
                             Label(text: "I agree to Terms & Conditions", size: 16.0)
                         ]),
@@ -95,11 +98,24 @@ Container(
 
                 // Row 3: Actions
                 Button(
+                    style: (
+                        idle: (
+                            background: Some((0.2, 0.5, 0.9, 1.0)),
+                            corner_radii: (6.0, 6.0, 6.0, 6.0),
+                        ),
+                        hover: (
+                            background: Some((0.28, 0.62, 1.0, 1.0)),
+                            corner_radii: (6.0, 6.0, 6.0, 6.0),
+                        ),
+                        active: (
+                            background: Some((0.16, 0.4, 0.72, 1.0)),
+                            corner_radii: (6.0, 6.0, 6.0, 6.0),
+                        ),
+                        text_color: (0.9, 0.9, 0.9, 1.0),
+                    ),
                     text: "Save Settings",
                     action: "save",
-                    bounds: (width: 160.0, height: 45.0),
-                    background: (0.2, 0.5, 0.9, 1.0),
-                    corner_radius: 6.0
+                    bounds: (width: 160.0, height: 45.0)
                 )
             ]
         )

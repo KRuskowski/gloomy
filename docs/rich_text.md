@@ -17,6 +17,12 @@ This is <bold>bold</bold> and this is <color="#FF0000">red</color>.
 - `<bold>` or `<b>`: Makes text **bold**.
 - `<italic>` or `<i>`: Makes text *italic*.
 - `<underline>` or `<u>`: Adds an <u>underline</u>.
+- `<strike>` or `<del>`: Crosses text out.
+- `<code>` or `<mono>`: Sets text in the monospace face.
+
+Bold and italic use the embedded Liberation Sans Bold, Italic and Bold Italic faces; `<code>` uses Liberation Mono.
+
+For Markdown input, see [the Markdown widget](widgets/markdown.md); `markdown::to_rich_text` converts Markdown into the same `RichText` spans.
 
 ### Color
 

@@ -544,6 +544,7 @@ pub fn compute_layout(
 pub fn wants_height_for_width(widget: &Widget) -> bool {
   match widget {
     Widget::TextArea { height, .. } => height.is_none(),
+    Widget::Markdown { .. } => true,
     Widget::Container { height: None, children, layout, .. } => {
       matches!(layout.direction, Direction::Row | Direction::Column)
         && children.iter().any(wants_height_for_width)
@@ -574,6 +575,9 @@ pub fn measure_height(widget: &Widget, width: f32) -> f32 {
         value, *font_size, *monospace, style, *min_lines, *max_lines, width,
       )
     }),
+    Widget::Markdown { source, style, highlighter, cache, .. } => {
+      cache.height_for(source, style, highlighter, width)
+    }
     Widget::Container { height: None, padding, layout, children, .. } => {
       let inner = (width - padding * 2.0).max(0.0);
       let n = children.len();
@@ -651,6 +655,7 @@ fn get_flex(widget: &Widget) -> f32 {
     Widget::Label { flex, .. } => *flex,
     Widget::TextInput { flex, .. } => *flex,
     Widget::TextArea { flex, .. } => *flex,
+    Widget::Markdown { flex, .. } => *flex,
     Widget::NumberInput { flex, .. } => *flex,
     Widget::Autocomplete { flex, .. } => *flex,
     Widget::DatePicker { flex, .. } => *flex,
@@ -816,6 +821,11 @@ fn get_fixed_size(widget: &Widget) -> (f32, f32) {
         width.unwrap_or(if bounds.width > 0.0 { bounds.width } else { 300.0 });
       (w, measure_height(widget, w))
     }
+    Widget::Markdown { width, bounds, .. } => {
+      let w =
+        width.unwrap_or(if bounds.width > 0.0 { bounds.width } else { 400.0 });
+      (w, measure_height(widget, w))
+    }
     Widget::NumberInput { width, height, .. } => {
       let w = if *width > 0.0 { *width } else { 120.0 };
       let h = if *height > 0.0 { *height } else { 32.0 };
@@ -921,6 +931,10 @@ fn set_size(widget: &mut Widget, w: f32, h: f32) {
       bounds.height = h;
     }
     Widget::TextArea { bounds, .. } => {
+      bounds.width = w;
+      bounds.height = h;
+    }
+    Widget::Markdown { bounds, .. } => {
       bounds.width = w;
       bounds.height = h;
     }
@@ -1039,6 +1053,10 @@ fn set_pos(widget: &mut Widget, x: f32, y: f32) {
       bounds.x = x;
       bounds.y = y;
     }
+    Widget::Markdown { bounds, .. } => {
+      bounds.x = x;
+      bounds.y = y;
+    }
     Widget::NumberInput { bounds, .. } => {
       bounds.x = x;
       bounds.y = y;
@@ -1115,6 +1133,7 @@ fn get_grid_col(widget: &Widget) -> usize {
     Widget::Label { grid_col, .. } => grid_col.unwrap_or(0),
     Widget::TextInput { grid_col, .. } => grid_col.unwrap_or(0),
     Widget::TextArea { grid_col, .. } => grid_col.unwrap_or(0),
+    Widget::Markdown { grid_col, .. } => grid_col.unwrap_or(0),
     Widget::NumberInput { grid_col, .. } => grid_col.unwrap_or(0),
     Widget::Autocomplete { grid_col, .. } => grid_col.unwrap_or(0),
     Widget::DatePicker { grid_col, .. } => grid_col.unwrap_or(0),
@@ -1148,6 +1167,7 @@ fn get_grid_row(widget: &Widget) -> usize {
     Widget::Label { grid_row, .. } => grid_row.unwrap_or(0),
     Widget::TextInput { grid_row, .. } => grid_row.unwrap_or(0),
     Widget::TextArea { grid_row, .. } => grid_row.unwrap_or(0),
+    Widget::Markdown { grid_row, .. } => grid_row.unwrap_or(0),
     Widget::NumberInput { grid_row, .. } => grid_row.unwrap_or(0),
     Widget::Autocomplete { grid_row, .. } => grid_row.unwrap_or(0),
     Widget::DatePicker { grid_row, .. } => grid_row.unwrap_or(0),
@@ -1176,6 +1196,7 @@ fn get_explicit_grid_col(widget: &Widget) -> Option<usize> {
     Widget::Label { grid_col, .. } => *grid_col,
     Widget::TextInput { grid_col, .. } => *grid_col,
     Widget::TextArea { grid_col, .. } => *grid_col,
+    Widget::Markdown { grid_col, .. } => *grid_col,
     Widget::NumberInput { grid_col, .. } => *grid_col,
     Widget::Autocomplete { grid_col, .. } => *grid_col,
     Widget::DatePicker { grid_col, .. } => *grid_col,
@@ -1208,6 +1229,7 @@ fn get_explicit_grid_row(widget: &Widget) -> Option<usize> {
     Widget::Label { grid_row, .. } => *grid_row,
     Widget::TextInput { grid_row, .. } => *grid_row,
     Widget::TextArea { grid_row, .. } => *grid_row,
+    Widget::Markdown { grid_row, .. } => *grid_row,
     Widget::NumberInput { grid_row, .. } => *grid_row,
     Widget::Autocomplete { grid_row, .. } => *grid_row,
     Widget::DatePicker { grid_row, .. } => *grid_row,
@@ -1238,6 +1260,7 @@ fn get_col_span(widget: &Widget) -> usize {
     Widget::Label { col_span, .. } => *col_span,
     Widget::TextInput { col_span, .. } => *col_span,
     Widget::TextArea { col_span, .. } => *col_span,
+    Widget::Markdown { col_span, .. } => *col_span,
     Widget::NumberInput { col_span, .. } => *col_span,
     Widget::Autocomplete { col_span, .. } => *col_span,
     Widget::DatePicker { col_span, .. } => *col_span,
@@ -1267,6 +1290,7 @@ fn get_row_span(widget: &Widget) -> usize {
     Widget::Label { row_span, .. } => *row_span,
     Widget::TextInput { row_span, .. } => *row_span,
     Widget::TextArea { row_span, .. } => *row_span,
+    Widget::Markdown { row_span, .. } => *row_span,
     Widget::NumberInput { row_span, .. } => *row_span,
     Widget::Autocomplete { row_span, .. } => *row_span,
     Widget::DatePicker { row_span, .. } => *row_span,

@@ -148,6 +148,7 @@ More detail is in [docs/theming.md](docs/theming.md).
 |---|---|
 | `Container` | Lays out children; optional style, padding and scrolling. |
 | `Label` | Text, with size, color, alignment and optional font. |
+| `Markdown` | Markdown as wrapped rich text: headings, lists, quotes, code blocks with a highlighting hook, tables; updates incrementally while text streams in. |
 | `Button` | Clickable box that reports its `action` string. |
 | `TextInput` | Single-line text field with cursor, selection, clipboard and optional validation rules. |
 | `TextArea` | Multi-line text field that wraps, grows up to a maximum height and submits on Enter (configurable). |
@@ -171,7 +172,7 @@ More detail is in [docs/theming.md](docs/theming.md).
 | `Image` | Raster image loaded from a file path. |
 | `Icon` | Texture registered with the renderer under a name. |
 
-Further pages: [widget overview](docs/widgets/overview.md), [TextArea](docs/widgets/text_area.md), [Tab](docs/widgets/tab.md), [Tree](docs/widgets/tree.md), [DataGrid](docs/datagrid.md), [rich text markup](docs/rich_text.md).
+Further pages: [widget overview](docs/widgets/overview.md), [TextArea](docs/widgets/text_area.md), [Markdown](docs/widgets/markdown.md), [Tab](docs/widgets/tab.md), [Tree](docs/widgets/tree.md), [DataGrid](docs/datagrid.md), [rich text markup](docs/rich_text.md).
 
 Text is drawn with `wgpu_text`. The renderer embeds the Liberation Sans family (regular, bold, italic, bold italic) and Liberation Mono (regular, bold), registered as `regular`, `bold`, `italic`, `bold-italic`, `mono` and `mono-bold`; rich text `<b>`, `<i>` and `<code>` switch between them. `gloomy_core::fonts` measures text with the same faces on the CPU, which is how the text area and Markdown widgets wrap text during layout. `GloomyRenderer::add_font` registers more fonts by name for widgets' `font` field. `svg_loader::load_svg_texture` rasterizes an SVG into a texture.
 

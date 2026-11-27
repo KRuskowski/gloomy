@@ -149,3 +149,174 @@ fn text_area_parses_from_ron() {
     other => panic!("{other:?}"),
   }
 }
+
+/// A tiny Rust highlighter standing in for syntect: keywords, strings,
+/// comments and numbers in psychotropic colors.
+struct MiniRust;
+
+impl gloomy_core::markdown::CodeHighlighter for MiniRust {
+  fn highlight(
+    &self,
+    lang: Option<&str>,
+    code: &str,
+  ) -> Option<Vec<Vec<gloomy_core::rich_text::TextSpan>>> {
+    use gloomy_core::rich_text::{TextSpan, TextStyle};
+    if lang != Some("rust") {
+      return None;
+    }
+    let p = gloomy_core::PsychotropicPalette::new();
+    let kw = ["fn", "let", "mut", "for", "in", "if", "return", "use", "pub"];
+    let span = |text: &str, color, bold: bool| TextSpan {
+      text: text.to_string(),
+      style: TextStyle { color, bold, ..Default::default() },
+    };
+    Some(
+      code
+        .lines()
+        .map(|line| {
+          if let Some(i) = line.find("//") {
+            let mut v = highlight_words(&line[..i], &kw, &p, &span);
+            v.push(span(&line[i..], p.grey62, false));
+            return v;
+          }
+          highlight_words(line, &kw, &p, &span)
+        })
+        .collect(),
+    )
+  }
+}
+
+fn highlight_words(
+  line: &str,
+  kw: &[&str],
+  p: &gloomy_core::PsychotropicPalette,
+  span: &dyn Fn(
+    &str,
+    gloomy_core::widget::Color,
+    bool,
+  ) -> gloomy_core::rich_text::TextSpan,
+) -> Vec<gloomy_core::rich_text::TextSpan> {
+  let mut out = Vec::new();
+  let mut word = String::new();
+  let mut in_str = false;
+  let flush = |w: &mut String, out: &mut Vec<_>| {
+    if w.is_empty() {
+      return;
+    }
+    let (color, bold) = if kw.contains(&w.as_str()) {
+      (p.lime, true)
+    } else if w.chars().all(|c| c.is_ascii_digit()) {
+      (p.coral, false)
+    } else if w.chars().next().is_some_and(char::is_uppercase) {
+      (p.turquoise, false)
+    } else {
+      (p.white, false)
+    };
+    out.push(span(w, color, bold));
+    w.clear();
+  };
+  for c in line.chars() {
+    if in_str {
+      word.push(c);
+      if c == '"' {
+        out.push(span(&word, p.khaki, false));
+        word.clear();
+        in_str = false;
+      }
+    } else if c == '"' {
+      flush(&mut word, &mut out);
+      word.push(c);
+      in_str = true;
+    } else if c.is_alphanumeric() || c == '_' {
+      word.push(c);
+    } else {
+      flush(&mut word, &mut out);
+      out.push(span(&c.to_string(), p.white, false));
+    }
+  }
+  if in_str {
+    out.push(span(&word, p.khaki, false));
+  } else {
+    flush(&mut word, &mut out);
+  }
+  out
+}
+
+const SAMPLE_MD: &str = r#"## Streaming reply
+
+Gloomy renders **Markdown** with *emphasis*, `inline code`, ~~strikes~~
+and [links](https://example.com).
+
+- Lists with hanging indents wrap long lines under the text, not under the
+  bullet marker.
+- [x] Task lists
+- [ ] Nested:
+  1. first
+  2. second
+
+> Block quotes are indented and muted, with a bar on the left.
+
+```rust
+// Highlighted by the CodeHighlighter hook.
+fn main() {
+    let answer = 42;
+    println!("answer = {answer}");
+}
+```
+
+| Widget | Purpose | Lines |
+|:--|:--|--:|
+| TextArea | compose | 120 |
+| Markdown | show replies | 900 |
+"#;
+
+#[test]
+fn markdown_snapshot() {
+  let theme = Theme::psychotropic();
+  let mut md = Widget::markdown(SAMPLE_MD);
+  if let Widget::Markdown { style, highlighter, id, .. } = &mut md {
+    *style = gloomy_core::MarkdownStyle::from_theme(&theme);
+    *highlighter = gloomy_core::Highlighter::new(MiniRust);
+    *id = Some("reply".into());
+  }
+  let root = column(vec![md], theme.colors.background);
+  let mut d = GloomyDriver::new(root, 640.0, 760.0);
+  let b = d.find_bounds("reply").expect("markdown laid out");
+  assert!(b.height > 400.0, "markdown height {}", b.height);
+  snapshot(&mut d, "markdown");
+}
+
+#[test]
+fn markdown_links_hit_test() {
+  let mut md = Widget::markdown("Go to [the docs](https://docs.rs) now.");
+  if let Widget::Markdown { id, .. } = &mut md {
+    *id = Some("m".into());
+  }
+  let d =
+    GloomyDriver::new(column(vec![md], (0.0, 0.0, 0.0, 1.0)), 400.0, 200.0);
+  let b = d.absolute_bounds("m").unwrap();
+  let x = b.x
+    + gloomy_core::fonts::measure(
+      gloomy_core::fonts::FontFace::Sans,
+      14.0,
+      "Go to th",
+    );
+  let hit =
+    gloomy_core::hit_test(&d.root, gloomy_core::Vec2::new(x, b.y + 8.0), None)
+      .expect("link hit");
+  assert_eq!(
+    gloomy_core::markdown::parse_link_action(&hit.action),
+    Some(("m", "https://docs.rs"))
+  );
+}
+
+#[test]
+fn markdown_parses_from_ron() {
+  let w = gloomy_core::parse_ui(
+    r#"Markdown(id: Some("intro"), source: "**Hi** there")"#,
+  )
+  .expect("parses");
+  assert!(
+    matches!(w, Widget::Markdown { ref source, .. } if source == "**Hi** there")
+  );
+}

@@ -259,38 +259,8 @@ fn bounds_contain(b: &WidgetBounds, px: f32, py: f32) -> bool {
 
 fn widget_bounds(widget: &Widget) -> WidgetBounds {
   match widget {
-    Widget::Container { bounds, .. }
-    | Widget::Button { bounds, .. }
-    | Widget::TextInput { bounds, .. }
-    | Widget::TextArea { bounds, .. }
-    | Widget::NumberInput { bounds, .. }
-    | Widget::DatePicker { bounds, .. }
-    | Widget::Autocomplete { bounds, .. }
-    | Widget::Checkbox { bounds, .. }
-    | Widget::Slider { bounds, .. }
-    | Widget::Dropdown { bounds, .. }
-    | Widget::ToggleSwitch { bounds, .. }
-    | Widget::ProgressBar { bounds, .. }
-    | Widget::RadioButton { bounds, .. }
-    | Widget::Divider { bounds, .. }
-    | Widget::Scrollbar { bounds, .. }
-    | Widget::DataGrid { bounds, .. }
-    | Widget::KpiCard { bounds, .. }
-    | Widget::ListView { bounds, .. }
-    | Widget::Image { bounds, .. }
-    | Widget::Icon { bounds, .. }
-    | Widget::Tab { bounds, .. } => *bounds,
-    Widget::Label { x, y, width, height, .. } => {
-      WidgetBounds {
-        x: *x,
-        y: *y,
-        width: *width,
-        height: *height,
-      }
-    }
-    Widget::Tree { .. } | Widget::Spacer { .. } => {
-      WidgetBounds::default()
-    }
+    Widget::Tree { .. } | Widget::Spacer { .. } => WidgetBounds::default(),
+    _ => widget.bounds(),
   }
 }
 

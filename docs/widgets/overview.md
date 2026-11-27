@@ -13,6 +13,7 @@ Gloomy provides a comprehensive set of widgets for building data-driven UIs.
 ## Data Display
 
 - **Label**: Basic text display.
+- **[Markdown](markdown.md)**: Markdown rendered as wrapped rich text, with code highlighting hooks and incremental updates for streamed text.
 - **[DataGrid](datagrid.md)**: High-performance table for tabular data with sorting, resizing, and virtual scrolling.
 - **[Tree](tree.md)**: Hierarchical data display with expandable nodes.
 - **ListView**: Simple list of items.

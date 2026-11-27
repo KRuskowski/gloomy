@@ -647,6 +647,24 @@ fn dump_text_recursive(
         });
       }
     }
+    Widget::Markdown { source, style, .. } => {
+      let text = gloomy_core::markdown::parse(source, style)
+        .iter()
+        .map(|b| b.plain_text())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+      if !text.is_empty() {
+        entries.push(TextEntry {
+          text,
+          x: abs_x,
+          y: abs_y,
+          width: b.width,
+          height: b.height,
+          widget_id: id,
+          widget_type: wtype.to_string(),
+        });
+      }
+    }
     Widget::KpiCard { title, value, .. } => {
       entries.push(TextEntry {
         text: title.clone(),
@@ -1102,6 +1120,7 @@ fn widget_id(widget: &Widget) -> Option<&str> {
     Widget::ListView { id, .. } => Some(id),
     Widget::Icon { id, .. } => Some(id),
     Widget::Tree { id, .. } => id.as_deref(),
+    Widget::Markdown { id, .. } => id.as_deref(),
     _ => None,
   }
 }

@@ -893,6 +893,10 @@ pub fn render_widget(widget: &Widget, ctx: &mut RenderContext) {
       crate::text_area::render_text_area(widget, ctx);
     }
 
+    Widget::Markdown { .. } => {
+      crate::markdown::render_markdown(widget, ctx);
+    }
+
     Widget::Spacer { .. } => {}
     Widget::NumberInput {
       id,
@@ -2741,6 +2745,21 @@ pub fn hit_test<'a>(
       } else {
         None
       }
+    }
+    Widget::Markdown { id: Some(id), bounds, cache, .. } => {
+      let local = point - Vec2::new(bounds.x, bounds.y);
+      if local.x < 0.0
+        || local.y < 0.0
+        || local.x > bounds.width
+        || local.y > bounds.height
+      {
+        return None;
+      }
+      let doc = cache.0.borrow();
+      doc.link_at(local).map(|url| HitTestResult {
+        widget,
+        action: crate::markdown::link_action(id, url),
+      })
     }
     Widget::NumberInput { bounds, id, show_spinner, .. } => {
       if point.x >= bounds.x

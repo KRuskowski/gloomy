@@ -622,6 +622,42 @@ pub enum Widget {
     row_span: usize,
   },
 
+  /// Markdown rendered as rich text: headings, emphasis, inline and
+  /// fenced code, lists, task lists, block quotes, links, tables and
+  /// rules. Wraps at its width and is as tall as its content. Parsing
+  /// and layout are cached and updated incrementally while `source`
+  /// grows. See `markdown`.
+  Markdown {
+    #[serde(default)]
+    id: Option<String>,
+    /// The Markdown text.
+    #[serde(default)]
+    source: String,
+    #[serde(default)]
+    style: crate::markdown::MarkdownStyle,
+    #[serde(default)]
+    bounds: WidgetBounds,
+    /// Fixed width; otherwise the layout decides.
+    #[serde(default)]
+    width: Option<f32>,
+    #[serde(default)]
+    flex: f32,
+    #[serde(default)]
+    grid_col: Option<usize>,
+    #[serde(default)]
+    grid_row: Option<usize>,
+    #[serde(default = "default_span_one")]
+    col_span: usize,
+    #[serde(default = "default_span_one")]
+    row_span: usize,
+    /// Syntax highlighter for fenced code blocks.
+    #[serde(skip)]
+    highlighter: crate::markdown::Highlighter,
+    /// Parsed blocks and layout.
+    #[serde(skip)]
+    cache: crate::markdown::MarkdownCache,
+  },
+
   /// Numeric input with optional spinner buttons.
   NumberInput {
     id: String,
@@ -1020,6 +1056,24 @@ impl Widget {
     }
   }
 
+  /// Creates a Markdown widget showing `source` in the default style.
+  pub fn markdown(source: impl Into<String>) -> Self {
+    Widget::Markdown {
+      id: None,
+      source: source.into(),
+      style: crate::markdown::MarkdownStyle::default(),
+      bounds: WidgetBounds::default(),
+      width: None,
+      flex: 0.0,
+      grid_col: None,
+      grid_row: None,
+      col_span: 1,
+      row_span: 1,
+      highlighter: Default::default(),
+      cache: Default::default(),
+    }
+  }
+
   /// Creates a new label widget.
   pub fn label(text: impl Into<String>) -> Self {
     Widget::Label {
@@ -1047,6 +1101,7 @@ impl Widget {
       Widget::Button { bounds, .. } => *bounds,
       Widget::TextInput { bounds, .. } => *bounds,
       Widget::TextArea { bounds, .. } => *bounds,
+      Widget::Markdown { bounds, .. } => *bounds,
       Widget::NumberInput { bounds, .. } => *bounds,
       Widget::Autocomplete { bounds, .. } => *bounds,
       Widget::DatePicker { bounds, .. } => *bounds,
@@ -1081,6 +1136,7 @@ impl Widget {
       | Widget::Tree { id, .. }
       | Widget::DataGrid { id, .. }
       | Widget::KpiCard { id, .. }
+      | Widget::Markdown { id, .. }
       | Widget::Image { id, .. } => id.as_deref(),
       Widget::ListView { id, .. }
       | Widget::ToggleSwitch { id, .. }
@@ -1123,6 +1179,7 @@ impl Widget {
       Widget::KpiCard { .. } => "KpiCard",
       Widget::TextInput { .. } => "TextInput",
       Widget::TextArea { .. } => "TextArea",
+      Widget::Markdown { .. } => "Markdown",
       Widget::NumberInput { .. } => "NumberInput",
       Widget::Autocomplete { .. } => "Autocomplete",
       Widget::DatePicker { .. } => "DatePicker",

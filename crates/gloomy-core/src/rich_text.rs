@@ -83,14 +83,14 @@ impl Default for TextStyle {
 }
 
 /// A span of text with consistent styling.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TextSpan {
   pub text: String,
   pub style: TextStyle,
 }
 
 /// Parsed rich text with formatting spans.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RichText {
   pub spans: Vec<TextSpan>,
   pub is_plain: bool,

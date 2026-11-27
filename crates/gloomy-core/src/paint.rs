@@ -128,7 +128,7 @@ pub fn draw_layout(
       continue;
     }
     let baseline = origin.y + line.baseline;
-    for frag in &line.fragments {
+    for (fi, frag) in line.fragments.iter().enumerate() {
       let run = &runs[frag.run];
       let paint = paints
         .get(frag.run)
@@ -137,6 +137,24 @@ pub fn draw_layout(
       let x = origin.x + frag.x;
       let m = fonts::line_metrics(run.face, run.size);
       if let Some(bg) = paint.background {
+        // A space between two words of the same run keeps the
+        // background continuous ("inline code" is one pill).
+        let joins = frag.is_space
+          && line
+            .fragments
+            .get(fi + 1)
+            .is_some_and(|n| n.run == frag.run && !n.is_space);
+        if joins {
+          fill_rect(
+            ctx,
+            x - 0.5,
+            baseline - m.ascent * 0.92,
+            frag.width + 1.0,
+            (m.ascent + m.descent) * 0.98,
+            bg,
+            0.0,
+          );
+        }
         if !frag.is_space {
           let pad = run.size * 0.2;
           fill_rect(

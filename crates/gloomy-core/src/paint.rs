@@ -47,6 +47,7 @@ pub fn fill_rect(
 }
 
 /// Strokes a rectangle outline.
+#[allow(clippy::too_many_arguments)]
 pub fn stroke_rect(
   ctx: &mut RenderContext,
   x: f32,

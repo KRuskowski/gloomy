@@ -281,10 +281,10 @@ pub(crate) fn layout_list(widget: &mut Widget) {
 
   // Measure, compensating for growth above the viewport.
   let mut top = pad;
-  for i in 0..n {
+  for (i, item) in items.iter().enumerate() {
     if state.dirty[i] {
       let old = state.heights[i];
-      let new = measure_height(&items[i], inner_w);
+      let new = measure_height(item, inner_w);
       if old > 0.0 && (new - old).abs() > 0.01 && top < state.scroll_y {
         state.scroll_y += new - old;
         state.target_y += new - old;

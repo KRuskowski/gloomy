@@ -23,6 +23,7 @@ pub mod kpi;
 pub mod layout;
 pub mod layout_engine;
 pub mod markdown;
+pub mod overlay;
 pub mod paint;
 pub mod primitives;
 pub mod rect;
@@ -30,6 +31,7 @@ pub mod renderer;
 pub mod rich_text;
 pub mod style;
 pub mod style_context;
+pub mod tab_bar;
 pub mod svg_loader;
 pub mod text;
 pub mod text_area;
@@ -70,6 +72,7 @@ pub use style::{
   TextInputStyle,
 };
 pub use style_context::StyleContext;
+pub use tab_bar::{TabBarItem, TabBarStyle, TabStatus};
 pub use text::TextRenderer;
 pub use text_area::{
   handle_input_event, handle_pointer_event, scroll_at, PointerEvent,

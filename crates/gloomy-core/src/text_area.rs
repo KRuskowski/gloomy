@@ -852,6 +852,7 @@ struct FieldColors {
 
 /// Draws text, selection, IME underline and caret of a field whose
 /// laid-out text starts at `origin`, clipped to `clip`.
+#[allow(clippy::too_many_arguments)]
 fn draw_field_text(
   ctx: &mut RenderContext,
   d: &Display,

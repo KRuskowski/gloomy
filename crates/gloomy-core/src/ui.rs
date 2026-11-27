@@ -901,6 +901,10 @@ pub fn render_widget(widget: &Widget, ctx: &mut RenderContext) {
       crate::virtual_list::render_list(widget, ctx);
     }
 
+    Widget::TabBar { .. } => {
+      crate::tab_bar::render_tab_bar(widget, ctx);
+    }
+
     Widget::Spacer { .. } => {}
     Widget::NumberInput {
       id,
@@ -2627,6 +2631,38 @@ pub fn render_ui(
   }
 }
 
+/// Renders a widget tree into the overlay layer, which is drawn after
+/// (on top of) everything `render_ui` drew, text included. Use it for
+/// dialogs, toasts and other floating layers (see `overlay`).
+pub fn render_overlay(
+  widget: &Widget,
+  renderer: &mut crate::renderer::GloomyRenderer,
+  device: &wgpu::Device,
+  queue: &wgpu::Queue,
+  interaction: Option<&InteractionState>,
+) {
+  let size = renderer.size();
+  let scale_factor = renderer.scale_factor;
+  let (primitives, text, images, textures) =
+    renderer.split_overlay_layers_mut();
+  let mut ctx = RenderContext::new(
+    primitives,
+    text,
+    images,
+    textures,
+    device,
+    queue,
+    interaction,
+    size.x as u32,
+    size.y as u32,
+    scale_factor,
+    None,
+    None,
+    None,
+  );
+  render_widget(widget, &mut ctx);
+}
+
 /// Renders a widget with optional state tracking for performance.
 pub fn render_ui_with_state(
   widget: &Widget,
@@ -2749,6 +2785,14 @@ pub fn hit_test<'a>(
       } else {
         None
       }
+    }
+    Widget::TabBar { id, tabs, style, bounds, .. } => {
+      let local = point - Vec2::new(bounds.x, bounds.y);
+      if local.x < 0.0 || local.x > bounds.width {
+        return None;
+      }
+      crate::tab_bar::action_at(id, bounds, tabs, style, local)
+        .map(|action| HitTestResult { widget, action })
     }
     Widget::VirtualList { id, bounds, items, state, style, .. } => {
       let local = point - Vec2::new(bounds.x, bounds.y);
@@ -3432,6 +3476,19 @@ pub fn handle_interactions(
       for child in children {
         if handle_interactions(child, ctx, child_base) {
           changed = true;
+        }
+      }
+    }
+
+    Widget::TabBar { id, selected, tabs, .. } => {
+      if let Some(clicked) = ctx.clicked_id.as_deref() {
+        if let Some((bar, crate::tab_bar::TabBarAction::Select(i))) =
+          crate::tab_bar::parse_action(clicked)
+        {
+          if bar == id && i < tabs.len() && *selected != i {
+            *selected = i;
+            changed = true;
+          }
         }
       }
     }

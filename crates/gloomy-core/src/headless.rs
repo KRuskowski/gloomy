@@ -174,6 +174,19 @@ impl HeadlessRenderer {
     interaction: Option<&InteractionState>,
     data_provider: Option<&dyn DataProvider>,
   ) -> anyhow::Result<image::RgbaImage> {
+    self.render_with_overlay(widget, None, interaction, data_provider)
+  }
+
+  /// Like [`render_to_image`](Self::render_to_image), with an optional
+  /// overlay layer (dialogs, toasts) laid out at the same size and drawn
+  /// on top with `ui::render_overlay`.
+  pub fn render_with_overlay(
+    &mut self,
+    widget: &mut Widget,
+    overlay: Option<&mut Widget>,
+    interaction: Option<&InteractionState>,
+    data_provider: Option<&dyn DataProvider>,
+  ) -> anyhow::Result<image::RgbaImage> {
     let w = self.width as f32 / self.renderer.scale_factor;
     let h = self.height as f32 / self.renderer.scale_factor;
 
@@ -193,6 +206,21 @@ impl HeadlessRenderer {
       interaction,
       data_provider,
     );
+
+    if let Some(layer) = overlay {
+      if let Widget::Container { bounds, .. } = layer {
+        bounds.width = w;
+        bounds.height = h;
+      }
+      compute_layout(layer, 0.0, 0.0, w, h);
+      crate::ui::render_overlay(
+        layer,
+        &mut self.renderer,
+        &self.device,
+        &self.queue,
+        interaction,
+      );
+    }
 
     self.renderer.prepare(&self.device, &self.queue);
 

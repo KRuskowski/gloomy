@@ -641,6 +641,12 @@ fn row_widths(children: &[Widget], inner: f32, spacing: f32) -> Vec<f32> {
     .collect()
 }
 
+/// Positions and sizes a widget without laying out its contents.
+pub fn set_bounds(widget: &mut Widget, x: f32, y: f32, w: f32, h: f32) {
+  set_pos(widget, x, y);
+  set_size(widget, w, h);
+}
+
 /// Positions and sizes a widget, then lays out its contents.
 pub fn place(widget: &mut Widget, x: f32, y: f32, w: f32, h: f32) {
   set_pos(widget, x, y);
@@ -657,6 +663,7 @@ fn get_flex(widget: &Widget) -> f32 {
     Widget::TextInput { flex, .. } => *flex,
     Widget::TextArea { flex, .. } => *flex,
     Widget::Markdown { flex, .. } => *flex,
+    Widget::TabBar { flex, .. } => *flex,
     Widget::VirtualList { flex, .. } => *flex,
     Widget::NumberInput { flex, .. } => *flex,
     Widget::Autocomplete { flex, .. } => *flex,
@@ -828,6 +835,11 @@ fn get_fixed_size(widget: &Widget) -> (f32, f32) {
         width.unwrap_or(if bounds.width > 0.0 { bounds.width } else { 400.0 });
       (w, measure_height(widget, w))
     }
+    Widget::TabBar { width, height, bounds, .. } => {
+      let w =
+        width.unwrap_or(if bounds.width > 0.0 { bounds.width } else { 400.0 });
+      (w, height.unwrap_or(38.0))
+    }
     Widget::VirtualList { width, height, bounds, .. } => {
       let w =
         width.unwrap_or(if bounds.width > 0.0 { bounds.width } else { 300.0 });
@@ -947,6 +959,10 @@ fn set_size(widget: &mut Widget, w: f32, h: f32) {
       bounds.height = h;
     }
     Widget::Markdown { bounds, .. } => {
+      bounds.width = w;
+      bounds.height = h;
+    }
+    Widget::TabBar { bounds, .. } => {
       bounds.width = w;
       bounds.height = h;
     }
@@ -1073,6 +1089,10 @@ fn set_pos(widget: &mut Widget, x: f32, y: f32) {
       bounds.x = x;
       bounds.y = y;
     }
+    Widget::TabBar { bounds, .. } => {
+      bounds.x = x;
+      bounds.y = y;
+    }
     Widget::VirtualList { bounds, .. } => {
       bounds.x = x;
       bounds.y = y;
@@ -1154,6 +1174,7 @@ fn get_grid_col(widget: &Widget) -> usize {
     Widget::TextInput { grid_col, .. } => grid_col.unwrap_or(0),
     Widget::TextArea { grid_col, .. } => grid_col.unwrap_or(0),
     Widget::Markdown { grid_col, .. } => grid_col.unwrap_or(0),
+    Widget::TabBar { grid_col, .. } => grid_col.unwrap_or(0),
     Widget::VirtualList { grid_col, .. } => grid_col.unwrap_or(0),
     Widget::NumberInput { grid_col, .. } => grid_col.unwrap_or(0),
     Widget::Autocomplete { grid_col, .. } => grid_col.unwrap_or(0),
@@ -1189,6 +1210,7 @@ fn get_grid_row(widget: &Widget) -> usize {
     Widget::TextInput { grid_row, .. } => grid_row.unwrap_or(0),
     Widget::TextArea { grid_row, .. } => grid_row.unwrap_or(0),
     Widget::Markdown { grid_row, .. } => grid_row.unwrap_or(0),
+    Widget::TabBar { grid_row, .. } => grid_row.unwrap_or(0),
     Widget::VirtualList { grid_row, .. } => grid_row.unwrap_or(0),
     Widget::NumberInput { grid_row, .. } => grid_row.unwrap_or(0),
     Widget::Autocomplete { grid_row, .. } => grid_row.unwrap_or(0),
@@ -1219,6 +1241,7 @@ fn get_explicit_grid_col(widget: &Widget) -> Option<usize> {
     Widget::TextInput { grid_col, .. } => *grid_col,
     Widget::TextArea { grid_col, .. } => *grid_col,
     Widget::Markdown { grid_col, .. } => *grid_col,
+    Widget::TabBar { grid_col, .. } => *grid_col,
     Widget::VirtualList { grid_col, .. } => *grid_col,
     Widget::NumberInput { grid_col, .. } => *grid_col,
     Widget::Autocomplete { grid_col, .. } => *grid_col,
@@ -1253,6 +1276,7 @@ fn get_explicit_grid_row(widget: &Widget) -> Option<usize> {
     Widget::TextInput { grid_row, .. } => *grid_row,
     Widget::TextArea { grid_row, .. } => *grid_row,
     Widget::Markdown { grid_row, .. } => *grid_row,
+    Widget::TabBar { grid_row, .. } => *grid_row,
     Widget::VirtualList { grid_row, .. } => *grid_row,
     Widget::NumberInput { grid_row, .. } => *grid_row,
     Widget::Autocomplete { grid_row, .. } => *grid_row,
@@ -1285,6 +1309,7 @@ fn get_col_span(widget: &Widget) -> usize {
     Widget::TextInput { col_span, .. } => *col_span,
     Widget::TextArea { col_span, .. } => *col_span,
     Widget::Markdown { col_span, .. } => *col_span,
+    Widget::TabBar { col_span, .. } => *col_span,
     Widget::VirtualList { col_span, .. } => *col_span,
     Widget::NumberInput { col_span, .. } => *col_span,
     Widget::Autocomplete { col_span, .. } => *col_span,
@@ -1316,6 +1341,7 @@ fn get_row_span(widget: &Widget) -> usize {
     Widget::TextInput { row_span, .. } => *row_span,
     Widget::TextArea { row_span, .. } => *row_span,
     Widget::Markdown { row_span, .. } => *row_span,
+    Widget::TabBar { row_span, .. } => *row_span,
     Widget::VirtualList { row_span, .. } => *row_span,
     Widget::NumberInput { row_span, .. } => *row_span,
     Widget::Autocomplete { row_span, .. } => *row_span,

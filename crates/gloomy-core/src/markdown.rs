@@ -914,9 +914,7 @@ fn layout_block_into(
     Block::CodeBlock { lang, lines, .. } => {
       let pad = style.code_block_padding;
       let inner_w = width - pad * 2.0;
-      let label_h =
-        if style.show_code_language && lang.is_some() { 0.0 } else { 0.0 };
-      let mut ty = y + pad + label_h;
+      let mut ty = y + pad;
       let mut texts = Vec::new();
       let code_size = style.font_size * style.code_scale;
       for line in lines {

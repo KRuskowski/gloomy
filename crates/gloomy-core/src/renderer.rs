@@ -309,6 +309,24 @@ impl GloomyRenderer {
     )
   }
 
+  /// Splits renderer to access the overlay layers together with the
+  /// image renderer and textures, as a `RenderContext` needs them.
+  pub fn split_overlay_layers_mut(
+    &mut self,
+  ) -> (
+    &mut PrimitiveRenderer,
+    &mut TextRenderer,
+    &mut ImageRenderer,
+    &mut HashMap<String, Texture>,
+  ) {
+    (
+      &mut self.overlay_primitives,
+      &mut self.overlay_text,
+      &mut self.images,
+      &mut self.textures,
+    )
+  }
+
   /// Splits renderer to access overlay layers mutably
   pub fn split_overlay_mut(
     &mut self,

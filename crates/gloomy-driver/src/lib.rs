@@ -392,7 +392,7 @@ impl GloomyDriver {
     Ok(())
   }
 
-  /// Sets the selected tab index on a `Tab` widget.
+  /// Sets the selected tab index on a `Tab` or `TabBar`.
   pub fn select_tab(
     &mut self,
     id: &str,
@@ -401,6 +401,18 @@ impl GloomyDriver {
     let w = self.find_mut(id).ok_or_else(|| {
       anyhow::anyhow!("Widget '{}' not found", id)
     })?;
+    let len = match w {
+      Widget::TabBar { tabs, .. } => Some(tabs.len()),
+      _ => None,
+    };
+    if let (Some(len), Widget::TabBar { selected, .. }) = (len, &mut *w) {
+      if index >= len {
+        anyhow::bail!("Index {index} out of bounds for TabBar '{id}'");
+      }
+      *selected = index;
+      self.relayout();
+      return Ok(());
+    }
     match w {
       Widget::Tab {
         selected, tabs, ..
@@ -473,7 +485,7 @@ impl GloomyDriver {
   }
 
   /// Returns the selected index of a `Dropdown`,
-  /// `ListView`, or `Tab`.
+  /// `ListView`, `Tab` or `TabBar`.
   pub fn get_selected(
     &self,
     id: &str,
@@ -486,7 +498,8 @@ impl GloomyDriver {
       Widget::ListView {
         selected_index, ..
       } => *selected_index,
-      Widget::Tab { selected, .. } => Some(*selected),
+      Widget::Tab { selected, .. }
+      | Widget::TabBar { selected, .. } => Some(*selected),
       _ => None,
     }
   }
@@ -1129,6 +1142,7 @@ fn widget_id(widget: &Widget) -> Option<&str> {
     Widget::Tree { id, .. } => id.as_deref(),
     Widget::Markdown { id, .. } => id.as_deref(),
     Widget::VirtualList { id, .. } => Some(id),
+    Widget::TabBar { id, .. } => Some(id),
     _ => None,
   }
 }

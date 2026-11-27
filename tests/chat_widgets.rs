@@ -61,17 +61,24 @@ fn snapshot(driver: &mut GloomyDriver, name: &str) -> bool {
     return false;
   }
   let actual = driver.render_to_image(None).expect("render");
+  check_image(name, &actual);
+  true
+}
+
+/// Compares `actual` with the golden `name`, writing the golden if it
+/// is missing.
+fn check_image(name: &str, actual: &image::RgbaImage) {
   let dir = std::path::Path::new(SNAPSHOTS);
   let golden_path = dir.join(format!("{name}.png"));
   if !golden_path.exists() {
     std::fs::create_dir_all(dir).expect("snapshot dir");
     actual.save(&golden_path).expect("save golden");
     eprintln!("wrote new golden {}", golden_path.display());
-    return true;
+    return;
   }
   let golden = image::open(&golden_path).expect("read golden").to_rgba8();
   let config = DiffConfig { threshold: THRESHOLD, ..Default::default() };
-  let report = compare_images(&golden, &actual, &config, None);
+  let report = compare_images(&golden, actual, &config, None);
   let size_ok = golden.dimensions() == actual.dimensions();
   if !size_ok || report.diff_ratio > MAX_DIFF_RATIO {
     let actual_path = dir.join(format!("{name}_actual.png"));
@@ -85,7 +92,6 @@ fn snapshot(driver: &mut GloomyDriver, name: &str) -> bool {
       actual_path.display()
     );
   }
-  true
 }
 
 #[test]
@@ -400,7 +406,7 @@ fn list_items(d: &mut GloomyDriver) -> &mut Vec<Widget> {
 
 #[test]
 fn transcript_virtualizes_and_starts_at_bottom() {
-  let mut d = list_driver(2000);
+  let d = list_driver(2000);
   let s = d.list_state("log").unwrap();
   assert!(s.at_bottom());
   assert!(s.stuck);
@@ -504,4 +510,124 @@ fn transcript_snapshot() {
   let b = d.absolute_bounds("log").unwrap();
   d.scroll_at(gloomy_core::Vec2::new(b.x + 50.0, b.y + 50.0), -180.0);
   snapshot(&mut d, "transcript");
+}
+
+fn agent_tabs(theme: &Theme) -> Widget {
+  use gloomy_core::{TabBarItem, TabBarStyle, TabStatus};
+  let mut bar = Widget::tab_bar(
+    "agents",
+    vec![
+      TabBarItem::new("planner").with_status(TabStatus::Running),
+      TabBarItem::new("reviewer")
+        .with_badge("12")
+        .with_status(TabStatus::Attention),
+      TabBarItem::new("a rather long agent name")
+        .with_status(TabStatus::Error),
+      TabBarItem::new("docs").with_status(TabStatus::Done),
+      TabBarItem::new("shell").closable(false),
+    ],
+  );
+  if let Widget::TabBar { style, .. } = &mut bar {
+    *style = TabBarStyle::from_theme(theme);
+  }
+  bar
+}
+
+#[test]
+fn tab_bar_clicks_select_and_report_close() {
+  use gloomy_core::tab_bar::{parse_action, TabBarAction};
+  let theme = Theme::psychotropic();
+  let mut d = GloomyDriver::new(
+    column(vec![agent_tabs(&theme)], theme.colors.background),
+    900.0,
+    120.0,
+  );
+  let b = d.absolute_bounds("agents").unwrap();
+  let geo = match d.find("agents") {
+    Some(Widget::TabBar { tabs, style, bounds, .. }) => {
+      gloomy_core::tab_bar::tab_geometry(bounds, tabs, style)
+    }
+    _ => panic!(),
+  };
+  // Click the middle of the second tab.
+  let pos =
+    gloomy_core::Vec2::new(b.x + geo[1].x + 20.0, b.y + b.height * 0.5);
+  let hit = gloomy_core::hit_test(&d.root, pos, None).unwrap().action;
+  assert_eq!(parse_action(&hit), Some(("agents", TabBarAction::Select(1))));
+  d.interaction.set_clicked(Some(hit));
+  gloomy_core::ui::handle_interactions(
+    &mut d.root,
+    &d.interaction,
+    gloomy_core::Vec2::ZERO,
+  );
+  assert_eq!(d.get_selected("agents"), Some(1));
+  // The close button of the first tab reports a close.
+  let (p, s) = geo[0].close.unwrap();
+  let pos = gloomy_core::Vec2::new(b.x + p.x + s * 0.5, b.y + p.y + s * 0.5);
+  let hit = gloomy_core::hit_test(&d.root, pos, None).unwrap().action;
+  assert_eq!(parse_action(&hit), Some(("agents", TabBarAction::Close(0))));
+}
+
+#[test]
+fn tab_bar_toast_and_modal_snapshot() {
+  use gloomy_core::overlay::{
+    message_dialog, modal_layer, ModalStyle, ToastKind, ToastQueue,
+  };
+  let theme = Theme::psychotropic();
+  let mut body = Widget::markdown(
+    "Background content: the dialog and toasts are drawn in the overlay layer, \
+     so this text does not shine through them.",
+  );
+  if let Widget::Markdown { style, .. } = &mut body {
+    *style = gloomy_core::MarkdownStyle::from_theme(&theme);
+  }
+  let root = column(vec![agent_tabs(&theme), body], theme.colors.background);
+  let (w, h) = (720.0, 420.0);
+  let mut d = GloomyDriver::new(root, w, h);
+  d.interaction.hovered_action = Some("agents:select:3".into());
+  if d.init_renderer(true).is_err() {
+    eprintln!("skipping tab_bar_toast_and_modal_snapshot: no adapter");
+    return;
+  }
+  // Toasts alone.
+  let mut toasts = ToastQueue::new();
+  toasts.push("**reviewer** needs your input", ToastKind::Warning, 5.0);
+  toasts.push("Build finished in 41 s", ToastKind::Success, 5.0);
+  let mut layer = toasts.layer(gloomy_core::Vec2::new(w, h), &theme).unwrap();
+  let img = d.render_with_overlay(&mut layer).expect("render");
+  check_image("tab_bar_toasts", &img);
+  // A modal dialog.
+  let dialog = message_dialog(
+    "Close “reviewer”?",
+    "Its transcript is discarded. This cannot be undone.",
+    &[("Keep", "keep"), ("Close agent", "close")],
+    &theme,
+  );
+  let mut layer = modal_layer(
+    dialog,
+    gloomy_core::Vec2::new(w, h),
+    &ModalStyle::from_theme(&theme),
+  );
+  let img = d.render_with_overlay(&mut layer).expect("render");
+  check_image("modal", &img);
+}
+
+#[test]
+fn tab_bar_parses_from_ron() {
+  let ron = r#"TabBar(
+    id: "agents",
+    tabs: [
+      (title: "planner", status: Running),
+      (title: "shell", closable: false),
+    ],
+  )"#;
+  match gloomy_core::parse_ui(ron).expect("parses") {
+    Widget::TabBar { tabs, selected, .. } => {
+      assert_eq!(tabs.len(), 2);
+      assert_eq!(selected, 0);
+      assert_eq!(tabs[0].status, gloomy_core::TabStatus::Running);
+      assert!(tabs[0].closable && !tabs[1].closable);
+    }
+    other => panic!("{other:?}"),
+  }
 }

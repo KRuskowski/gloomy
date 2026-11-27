@@ -700,6 +700,35 @@ pub enum Widget {
     state: crate::virtual_list::VirtualListState,
   },
 
+  /// A row of tabs with status dots, badges and close buttons, for
+  /// switching sessions or agents. Holds no content. See `tab_bar`.
+  TabBar {
+    id: String,
+    #[serde(default)]
+    tabs: Vec<crate::tab_bar::TabBarItem>,
+    #[serde(default)]
+    selected: usize,
+    #[serde(default)]
+    style: crate::tab_bar::TabBarStyle,
+    #[serde(default)]
+    bounds: WidgetBounds,
+    #[serde(default)]
+    width: Option<f32>,
+    /// Bar height; 38 if unset.
+    #[serde(default)]
+    height: Option<f32>,
+    #[serde(default)]
+    flex: f32,
+    #[serde(default)]
+    grid_col: Option<usize>,
+    #[serde(default)]
+    grid_row: Option<usize>,
+    #[serde(default = "default_span_one")]
+    col_span: usize,
+    #[serde(default = "default_span_one")]
+    row_span: usize,
+  },
+
   /// Numeric input with optional spinner buttons.
   NumberInput {
     id: String,
@@ -1143,6 +1172,27 @@ impl Widget {
     }
   }
 
+  /// Creates a tab bar with the first tab selected.
+  pub fn tab_bar(
+    id: impl Into<String>,
+    tabs: Vec<crate::tab_bar::TabBarItem>,
+  ) -> Self {
+    Widget::TabBar {
+      id: id.into(),
+      tabs,
+      selected: 0,
+      style: crate::tab_bar::TabBarStyle::default(),
+      bounds: WidgetBounds::default(),
+      width: None,
+      height: None,
+      flex: 0.0,
+      grid_col: None,
+      grid_row: None,
+      col_span: 1,
+      row_span: 1,
+    }
+  }
+
   /// Creates a new label widget.
   pub fn label(text: impl Into<String>) -> Self {
     Widget::Label {
@@ -1172,6 +1222,7 @@ impl Widget {
       Widget::TextArea { bounds, .. } => *bounds,
       Widget::Markdown { bounds, .. } => *bounds,
       Widget::VirtualList { bounds, .. } => *bounds,
+      Widget::TabBar { bounds, .. } => *bounds,
       Widget::NumberInput { bounds, .. } => *bounds,
       Widget::Autocomplete { bounds, .. } => *bounds,
       Widget::DatePicker { bounds, .. } => *bounds,
@@ -1214,6 +1265,7 @@ impl Widget {
       | Widget::TextInput { id, .. }
       | Widget::TextArea { id, .. }
       | Widget::VirtualList { id, .. }
+      | Widget::TabBar { id, .. }
       | Widget::NumberInput { id, .. }
       | Widget::Autocomplete { id, .. }
       | Widget::DatePicker { id, .. }
@@ -1252,6 +1304,7 @@ impl Widget {
       Widget::TextArea { .. } => "TextArea",
       Widget::Markdown { .. } => "Markdown",
       Widget::VirtualList { .. } => "VirtualList",
+      Widget::TabBar { .. } => "TabBar",
       Widget::NumberInput { .. } => "NumberInput",
       Widget::Autocomplete { .. } => "Autocomplete",
       Widget::DatePicker { .. } => "DatePicker",

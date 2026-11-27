@@ -9,6 +9,9 @@ Gloomy provides a comprehensive set of widgets for building data-driven UIs.
 - **Spacer**: Empty space for layout adjustments.
 - **Scrollbar**: Interactive scrollbar for containers (typically managed automatically).
 - **Tab**: Tabbed container for switching views. [Read more](tab.md).
+- **[TabBar](tab_bar.md)**: Content-less tab row with status dots, badges and close buttons, for switching sessions or agents.
+
+Dialogs and toasts are built as an overlay layer from ordinary widgets; see [overlays](../overlays.md).
 
 ## Data Display
 

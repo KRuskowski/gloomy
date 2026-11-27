@@ -208,6 +208,23 @@ impl GloomyDriver {
     moving
   }
 
+  /// Renders the tree with an overlay layer (see
+  /// `gloomy_core::overlay`) drawn on top. Requires `init_renderer`.
+  pub fn render_with_overlay(
+    &mut self,
+    overlay: &mut gloomy_core::Widget,
+  ) -> anyhow::Result<image::RgbaImage> {
+    let r = self.headless.as_mut().ok_or_else(|| {
+      anyhow::anyhow!("Call init_renderer() or with_rendering() first")
+    })?;
+    r.render_with_overlay(
+      &mut self.root,
+      Some(overlay),
+      Some(&self.interaction),
+      None,
+    )
+  }
+
   fn pointer(&mut self, ev: PointerEvent) -> bool {
     let used = handle_pointer_event(&self.root, &mut self.interaction, ev);
     self.relayout();

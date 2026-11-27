@@ -37,12 +37,32 @@ pub struct InteractionState {
   pub grid_edit_buffer: String,
   /// Set of dirty/modified cells: (grid_id, row, col).
   pub dirty_cells: std::collections::HashSet<(String, usize, usize)>,
+  /// Cursor, selection, undo history and scroll of text fields
+  /// (`TextArea`, `TextInput`), by widget id.
+  pub text_edits:
+    std::collections::HashMap<String, crate::text_area::TextEditState>,
+  /// Changes and submits of text fields since the last
+  /// [`drain_text_events`](Self::drain_text_events).
+  pub text_events: Vec<crate::text_area::TextEvent>,
 }
 
 impl InteractionState {
   /// Create a new interaction state.
   pub fn new() -> Self {
     Self::default()
+  }
+
+  /// Takes the queued text field events (changes and submits).
+  pub fn drain_text_events(&mut self) -> Vec<crate::text_area::TextEvent> {
+    std::mem::take(&mut self.text_events)
+  }
+
+  /// The editing state of text field `id`, if it has been used.
+  pub fn text_edit(
+    &self,
+    id: &str,
+  ) -> Option<&crate::text_area::TextEditState> {
+    self.text_edits.get(id)
   }
 
   /// Update state with new mouse position.

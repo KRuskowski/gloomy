@@ -4,6 +4,7 @@
 //! inspection, text extraction, and visual snapshot testing.
 
 pub mod diff;
+pub mod editing;
 pub mod screenshot;
 pub mod snapshot;
 
@@ -32,6 +33,10 @@ pub struct GloomyDriver {
   pub interaction: InteractionState,
   pub width: f32,
   pub height: f32,
+  /// Clipboard used by copy, cut and paste in text fields.
+  pub clipboard: gloomy_core::MemoryClipboard,
+  /// Simulated clock for pointer events, in milliseconds.
+  pub clock_ms: u64,
   headless: Option<HeadlessRenderer>,
 }
 
@@ -53,6 +58,8 @@ impl GloomyDriver {
       interaction: InteractionState::default(),
       width,
       height,
+      clipboard: Default::default(),
+      clock_ms: 0,
       headless: None,
     }
   }
@@ -200,8 +207,11 @@ impl GloomyDriver {
     }
   }
 
-  /// Recalculates layout for the widget tree.
+  /// Recalculates layout for the widget tree. Clears the
+  /// containers' layout caches first, so content changes
+  /// (growing text, new list items) are picked up.
   pub fn relayout(&mut self) {
+    self.root.mark_dirty();
     compute_layout(
       &mut self.root,
       0.0,
@@ -213,7 +223,8 @@ impl GloomyDriver {
 
   // ── Input simulation ─────────────────────────────────
 
-  /// Sets the text value on a `TextInput` or `Autocomplete`.
+  /// Sets the text value on a `TextInput`, `TextArea` or
+  /// `Autocomplete`.
   pub fn set_text(
     &mut self,
     id: &str,
@@ -223,7 +234,8 @@ impl GloomyDriver {
       anyhow::anyhow!("Widget '{}' not found", id)
     })?;
     match w {
-      Widget::TextInput { value, .. } => {
+      Widget::TextInput { value, .. }
+      | Widget::TextArea { value, .. } => {
         *value = text.to_string();
       }
       Widget::Autocomplete { value, .. } => {
@@ -231,7 +243,7 @@ impl GloomyDriver {
       }
       _ => {
         anyhow::bail!(
-          "Widget '{}' is not a TextInput or Autocomplete",
+          "Widget '{}' is not a TextInput, TextArea or Autocomplete",
           id,
         );
       }
@@ -416,12 +428,13 @@ impl GloomyDriver {
 
   // ── State querying ───────────────────────────────────
 
-  /// Returns the text value of a `TextInput`,
+  /// Returns the text value of a `TextInput`, `TextArea`,
   /// `Autocomplete`, `Label`, or `Button`.
   pub fn get_text(&self, id: &str) -> Option<String> {
     let w = self.find(id)?;
     match w {
-      Widget::TextInput { value, .. } => {
+      Widget::TextInput { value, .. }
+      | Widget::TextArea { value, .. } => {
         Some(value.clone())
       }
       Widget::Autocomplete { value, .. } => {
@@ -612,6 +625,9 @@ fn dump_text_recursive(
       });
     }
     Widget::TextInput {
+      value, placeholder, ..
+    }
+    | Widget::TextArea {
       value, placeholder, ..
     } => {
       let txt = if value.is_empty() {
@@ -1074,6 +1090,7 @@ fn widget_id(widget: &Widget) -> Option<&str> {
     Widget::Tab { id, .. } => id.as_deref(),
     Widget::ToggleSwitch { id, .. } => Some(id),
     Widget::TextInput { id, .. } => Some(id),
+    Widget::TextArea { id, .. } => Some(id),
     Widget::NumberInput { id, .. } => Some(id),
     Widget::DatePicker { id, .. } => Some(id),
     Widget::Autocomplete { id, .. } => Some(id),
@@ -1090,31 +1107,7 @@ fn widget_id(widget: &Widget) -> Option<&str> {
 }
 
 fn widget_type_name(widget: &Widget) -> &'static str {
-  match widget {
-    Widget::Container { .. } => "Container",
-    Widget::Tab { .. } => "Tab",
-    Widget::Label { .. } => "Label",
-    Widget::Button { .. } => "Button",
-    Widget::ListView { .. } => "ListView",
-    Widget::Tree { .. } => "Tree",
-    Widget::ToggleSwitch { .. } => "ToggleSwitch",
-    Widget::ProgressBar { .. } => "ProgressBar",
-    Widget::RadioButton { .. } => "RadioButton",
-    Widget::Dropdown { .. } => "Dropdown",
-    Widget::Spacer { .. } => "Spacer",
-    Widget::Divider { .. } => "Divider",
-    Widget::Scrollbar { .. } => "Scrollbar",
-    Widget::DataGrid { .. } => "DataGrid",
-    Widget::KpiCard { .. } => "KpiCard",
-    Widget::TextInput { .. } => "TextInput",
-    Widget::NumberInput { .. } => "NumberInput",
-    Widget::Autocomplete { .. } => "Autocomplete",
-    Widget::DatePicker { .. } => "DatePicker",
-    Widget::Checkbox { .. } => "Checkbox",
-    Widget::Slider { .. } => "Slider",
-    Widget::Image { .. } => "Image",
-    Widget::Icon { .. } => "Icon",
-  }
+  widget.type_name()
 }
 
 fn widget_children(widget: &Widget) -> &[Widget] {

@@ -10,3 +10,8 @@ winit.workspace = true
 pollster.workspace = true
 log.workspace = true
 anyhow.workspace = true
+
+[features]
+default = ["clipboard"]
+# System clipboard for text fields (gloomy_core::clipboard::SystemClipboard).
+clipboard = ["gloomy-core/clipboard"]

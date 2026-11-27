@@ -568,6 +568,60 @@ pub enum Widget {
     row_span: usize,
   },
 
+  /// Multi-line text area that wraps, grows with its content between
+  /// `min_lines` and `max_lines` and then scrolls. Editing state lives in
+  /// `InteractionState::text_edits`; see `text_area` for input handling.
+  TextArea {
+    id: String,
+    /// The text. Edits write it back and queue `TextEvent`s.
+    #[serde(default)]
+    value: String,
+    /// Shown while the value is empty.
+    #[serde(default)]
+    placeholder: String,
+    /// Font size; 0 means 14.
+    #[serde(default)]
+    font_size: f32,
+    /// Use the monospace face.
+    #[serde(default)]
+    monospace: bool,
+    /// Smallest height, in lines.
+    #[serde(default = "default_span_one")]
+    min_lines: usize,
+    /// Largest height, in lines; longer text scrolls.
+    #[serde(default = "default_max_lines")]
+    max_lines: usize,
+    /// Which key combination submits.
+    #[serde(default)]
+    submit: crate::text_area::SubmitMode,
+    /// Clear the text after a submit.
+    #[serde(default = "default_true")]
+    clear_on_submit: bool,
+    /// Allow selecting and copying but not editing.
+    #[serde(default)]
+    read_only: bool,
+    #[serde(default)]
+    style: crate::text_area::TextAreaStyle,
+    #[serde(default)]
+    bounds: WidgetBounds,
+    /// Fixed width; otherwise the layout decides.
+    #[serde(default)]
+    width: Option<f32>,
+    /// Fixed height; otherwise it follows the line count.
+    #[serde(default)]
+    height: Option<f32>,
+    #[serde(default)]
+    flex: f32,
+    #[serde(default)]
+    grid_col: Option<usize>,
+    #[serde(default)]
+    grid_row: Option<usize>,
+    #[serde(default = "default_span_one")]
+    col_span: usize,
+    #[serde(default = "default_span_one")]
+    row_span: usize,
+  },
+
   /// Numeric input with optional spinner buttons.
   NumberInput {
     id: String,
@@ -939,6 +993,33 @@ impl Widget {
     // but if we add caching to leaf nodes later, we'd clear it here.
   }
 
+  /// Creates a text area with default settings: grows from one to
+  /// eight lines, Enter submits and clears, Shift+Enter inserts a
+  /// newline.
+  pub fn text_area(id: impl Into<String>) -> Self {
+    Widget::TextArea {
+      id: id.into(),
+      value: String::new(),
+      placeholder: String::new(),
+      font_size: 0.0,
+      monospace: false,
+      min_lines: 1,
+      max_lines: default_max_lines(),
+      submit: crate::text_area::SubmitMode::Enter,
+      clear_on_submit: true,
+      read_only: false,
+      style: crate::text_area::TextAreaStyle::default(),
+      bounds: WidgetBounds::default(),
+      width: None,
+      height: None,
+      flex: 0.0,
+      grid_col: None,
+      grid_row: None,
+      col_span: 1,
+      row_span: 1,
+    }
+  }
+
   /// Creates a new label widget.
   pub fn label(text: impl Into<String>) -> Self {
     Widget::Label {
@@ -965,6 +1046,7 @@ impl Widget {
       Widget::Container { bounds, .. } => *bounds,
       Widget::Button { bounds, .. } => *bounds,
       Widget::TextInput { bounds, .. } => *bounds,
+      Widget::TextArea { bounds, .. } => *bounds,
       Widget::NumberInput { bounds, .. } => *bounds,
       Widget::Autocomplete { bounds, .. } => *bounds,
       Widget::DatePicker { bounds, .. } => *bounds,
@@ -990,11 +1072,73 @@ impl Widget {
     }
   }
 
+  /// The widget's id, for widgets that have one (`Button` reports its
+  /// action, `RadioButton` its value).
+  pub fn id(&self) -> Option<&str> {
+    match self {
+      Widget::Container { id, .. }
+      | Widget::Tab { id, .. }
+      | Widget::Tree { id, .. }
+      | Widget::DataGrid { id, .. }
+      | Widget::KpiCard { id, .. }
+      | Widget::Image { id, .. } => id.as_deref(),
+      Widget::ListView { id, .. }
+      | Widget::ToggleSwitch { id, .. }
+      | Widget::Dropdown { id, .. }
+      | Widget::TextInput { id, .. }
+      | Widget::TextArea { id, .. }
+      | Widget::NumberInput { id, .. }
+      | Widget::Autocomplete { id, .. }
+      | Widget::DatePicker { id, .. }
+      | Widget::Checkbox { id, .. }
+      | Widget::Slider { id, .. }
+      | Widget::Icon { id, .. } => Some(id),
+      Widget::Button { action, .. } => Some(action),
+      Widget::RadioButton { value, .. } => Some(value),
+      Widget::Label { .. }
+      | Widget::ProgressBar { .. }
+      | Widget::Spacer { .. }
+      | Widget::Divider { .. }
+      | Widget::Scrollbar { .. } => None,
+    }
+  }
+
+  /// The variant name, such as `"Button"` or `"TextArea"`.
+  pub fn type_name(&self) -> &'static str {
+    match self {
+      Widget::Container { .. } => "Container",
+      Widget::Tab { .. } => "Tab",
+      Widget::Label { .. } => "Label",
+      Widget::Button { .. } => "Button",
+      Widget::ListView { .. } => "ListView",
+      Widget::Tree { .. } => "Tree",
+      Widget::ToggleSwitch { .. } => "ToggleSwitch",
+      Widget::ProgressBar { .. } => "ProgressBar",
+      Widget::RadioButton { .. } => "RadioButton",
+      Widget::Dropdown { .. } => "Dropdown",
+      Widget::Spacer { .. } => "Spacer",
+      Widget::Divider { .. } => "Divider",
+      Widget::Scrollbar { .. } => "Scrollbar",
+      Widget::DataGrid { .. } => "DataGrid",
+      Widget::KpiCard { .. } => "KpiCard",
+      Widget::TextInput { .. } => "TextInput",
+      Widget::TextArea { .. } => "TextArea",
+      Widget::NumberInput { .. } => "NumberInput",
+      Widget::Autocomplete { .. } => "Autocomplete",
+      Widget::DatePicker { .. } => "DatePicker",
+      Widget::Checkbox { .. } => "Checkbox",
+      Widget::Slider { .. } => "Slider",
+      Widget::Image { .. } => "Image",
+      Widget::Icon { .. } => "Icon",
+    }
+  }
+
   /// Returns the focusable ID of the widget if it is interactive.
   pub fn get_focusable_id(&self) -> Option<&str> {
     match self {
       Widget::Button { action, .. } => Some(action),
       Widget::TextInput { id, .. } => Some(id),
+      Widget::TextArea { id, .. } => Some(id),
       Widget::NumberInput { id, .. } => Some(id),
       Widget::Autocomplete { id, .. } => Some(id),
       Widget::DatePicker { id, .. } => Some(id),
@@ -1320,6 +1464,9 @@ fn default_step() -> f64 {
 }
 fn default_true() -> bool {
   true
+}
+fn default_max_lines() -> usize {
+  8
 }
 fn default_spinner_color() -> Color {
   (0.5, 0.5, 0.55, 1.0)

@@ -60,7 +60,7 @@ the new state.
 
 | Method | Widget types | Notes |
 |--------|-------------|-------|
-| `set_text(id, text)` | `TextInput`, `Autocomplete` | Sets `value` |
+| `set_text(id, text)` | `TextInput`, `TextArea`, `Autocomplete` | Sets `value` |
 | `set_number(id, val)` | `NumberInput` | Clamps to `min`/`max` |
 | `set_slider(id, val)` | `Slider` | Clamps to `min`/`max` |
 | `toggle(id)` | `Checkbox`, `ToggleSwitch` | Returns new `bool` |
@@ -84,13 +84,44 @@ driver.select("country_dropdown", 2).unwrap();
 driver.select_tab("settings_tabs", 1).unwrap();
 ```
 
+### Text fields, pointer and scrolling
+
+These go through the same entry points as a windowed app
+(`handle_input_event`, `handle_pointer_event`, `scroll_at`).
+
+| Method | Notes |
+|--------|-------|
+| `focus(id)` | Gives keyboard focus |
+| `type_text(id, text)` | Focuses and types key by key; `\n` inserts a newline |
+| `press(key, mods)` / `press_chord("ctrl+a")` | Key press on the focused widget |
+| `send_input(event)` | Any `InputEvent` (IME preedit, committed text) |
+| `click_at(pos)`, `multi_click_at(pos, n)`, `drag(from, to)` | Pointer input; double/triple clicks select words/lines |
+| `mouse_down` / `mouse_move` / `mouse_up` | Lower-level pointer input |
+| `scroll_at(pos, dy)` | Wheel scrolling of text areas, virtual lists, scrollable containers |
+| `selection(id)`, `cursor(id)` | Editing state of a text field |
+| `text_events()`, `submitted()` | Drains `TextEvent`s / submitted texts |
+| `absolute_bounds(id)` | Window-space bounds, after offsets and scrolling |
+
+The driver's `clipboard` field is a `MemoryClipboard` used by copy and paste.
+
+**Example — chat composer:**
+
+```rust
+let mut d = GloomyDriver::new(ui, 500.0, 400.0);
+d.type_text("input", "first line");
+d.press(Key::Enter, Modifiers::SHIFT);
+d.type_text("input", "second");
+d.press(Key::Enter, Modifiers::NONE);
+assert_eq!(d.submitted(), vec!["first line\nsecond".to_string()]);
+```
+
 ### 4. State Querying
 
 Read current widget state without mutating the tree.
 
 | Method | Widget types | Returns |
 |--------|-------------|---------|
-| `get_text(id)` | `TextInput`, `Autocomplete`, `Label`, `Button` | `Option<String>` |
+| `get_text(id)` | `TextInput`, `TextArea`, `Autocomplete`, `Label`, `Button` | `Option<String>` |
 | `get_number(id)` | `NumberInput`, `Slider` | `Option<f64>` |
 | `is_checked(id)` | `Checkbox`, `ToggleSwitch` | `Option<bool>` |
 | `get_selected(id)` | `Dropdown`, `ListView`, `Tab` | `Option<usize>` |

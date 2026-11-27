@@ -23,7 +23,8 @@ Gloomy provides a comprehensive set of widgets for building data-driven UIs.
 ## Input & Interaction
 
 - **Button**: Clickable button.
-- **TextInput**: Single-line text entry.
+- **TextInput**: Single-line text entry with cursor, selection, undo and clipboard.
+- **[TextArea](text_area.md)**: Multi-line text entry that wraps, grows to a maximum height and submits on a configurable key.
 - **NumberInput**: Numeric entry with optional spinners.
 - **Autocomplete**: Text input with a dropdown of suggestions.
 - **DatePicker**: Date selection with a calendar popup.

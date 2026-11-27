@@ -54,7 +54,17 @@ pub fn compute_layout(
             if flex_val > 0.0 {
               total_flex += flex_val;
             } else {
-              let (w, h) = get_fixed_size(child);
+              let (w, mut h) = get_fixed_size(child);
+              if matches!(layout.direction, Direction::Column)
+                && wants_height_for_width(child)
+              {
+                let cw = if matches!(layout.align_items, Align::Stretch) {
+                  content_width
+                } else {
+                  w.min(content_width)
+                };
+                h = measure_height(child, cw);
+              }
               match layout.direction {
                 Direction::Row => total_fixed_main += w,
                 Direction::Column => total_fixed_main += h,
@@ -113,6 +123,16 @@ pub fn compute_layout(
           for child in children.iter_mut() {
             let child_flex = get_flex(child);
             let (mut child_w, mut child_h) = get_fixed_size(child); // Start with desired/fixed size
+            if child_flex <= 0.0 && wants_height_for_width(child) {
+              // Text that wraps: its height depends on the width it
+              // gets, which a column knows up front.
+              if let Direction::Column = layout.direction {
+                if matches!(layout.align_items, Align::Stretch) {
+                  child_w = content_width;
+                }
+                child_h = measure_height(child, child_w.min(content_width));
+              }
+            }
 
             // Calculate main axis size
             if child_flex > 0.0 {
@@ -139,6 +159,14 @@ pub fn compute_layout(
                 _ => {}
               },
               _ => {} // Keep fixed/natural size on cross axis
+            }
+
+            if let Direction::Row = layout.direction {
+              if !matches!(layout.align_items, Align::Stretch)
+                && wants_height_for_width(child)
+              {
+                child_h = measure_height(child, child_w);
+              }
             }
 
             // Set size
@@ -511,6 +539,110 @@ pub fn compute_layout(
   }
 }
 
+/// Whether a widget's height depends on the width it is given (wrapped
+/// text), directly or through an auto-height container.
+pub fn wants_height_for_width(widget: &Widget) -> bool {
+  match widget {
+    Widget::TextArea { height, .. } => height.is_none(),
+    Widget::Container { height: None, children, layout, .. } => {
+      matches!(layout.direction, Direction::Row | Direction::Column)
+        && children.iter().any(wants_height_for_width)
+    }
+    _ => false,
+  }
+}
+
+/// Height `widget` needs when laid out `width` wide.
+///
+/// Wrapped text (text areas, and auto-height rows and columns holding
+/// them) is measured at that width; auto-height columns add up their
+/// children and spacing. Everything else reports its fixed or intrinsic
+/// height, as `compute_layout` would use it.
+pub fn measure_height(widget: &Widget, width: f32) -> f32 {
+  match widget {
+    Widget::TextArea {
+      value,
+      font_size,
+      monospace,
+      style,
+      min_lines,
+      max_lines,
+      height,
+      ..
+    } => height.unwrap_or_else(|| {
+      crate::text_area::text_area_height(
+        value, *font_size, *monospace, style, *min_lines, *max_lines, width,
+      )
+    }),
+    Widget::Container { height: None, padding, layout, children, .. } => {
+      let inner = (width - padding * 2.0).max(0.0);
+      let n = children.len();
+      let gaps = if n > 1 { (n - 1) as f32 * layout.spacing } else { 0.0 };
+      match layout.direction {
+        Direction::Column => {
+          let mut h = 0.0;
+          for c in children {
+            let cw = if matches!(layout.align_items, Align::Stretch) {
+              inner
+            } else {
+              get_fixed_size(c).0.min(inner).max(0.0)
+            };
+            let cw = if cw <= 0.0 { inner } else { cw };
+            h += measure_height(c, cw);
+          }
+          h + gaps + padding * 2.0
+        }
+        Direction::Row => {
+          let widths = row_widths(children, inner, layout.spacing);
+          let h = children
+            .iter()
+            .zip(widths)
+            .map(|(c, w)| measure_height(c, w))
+            .fold(0.0, f32::max);
+          h + padding * 2.0
+        }
+        _ => get_fixed_size(widget).1,
+      }
+    }
+    _ => get_fixed_size(widget).1,
+  }
+}
+
+/// Main-axis widths a row gives its children, as the flex pass does.
+fn row_widths(children: &[Widget], inner: f32, spacing: f32) -> Vec<f32> {
+  let n = children.len();
+  let gaps = if n > 1 { (n - 1) as f32 * spacing } else { 0.0 };
+  let mut fixed = 0.0;
+  let mut flex = 0.0;
+  for c in children {
+    let f = get_flex(c);
+    if f > 0.0 {
+      flex += f;
+    } else {
+      fixed += get_fixed_size(c).0;
+    }
+  }
+  let free = (inner - fixed - gaps).max(0.0);
+  children
+    .iter()
+    .map(|c| {
+      let f = get_flex(c);
+      if f > 0.0 {
+        free * f / flex
+      } else {
+        get_fixed_size(c).0
+      }
+    })
+    .collect()
+}
+
+/// Positions and sizes a widget, then lays out its contents.
+pub fn place(widget: &mut Widget, x: f32, y: f32, w: f32, h: f32) {
+  set_pos(widget, x, y);
+  set_size(widget, w, h);
+  compute_layout(widget, x, y, w, h);
+}
+
 // Helper to get flex factor
 fn get_flex(widget: &Widget) -> f32 {
   match widget {
@@ -518,6 +650,7 @@ fn get_flex(widget: &Widget) -> f32 {
     Widget::Button { flex, .. } => *flex,
     Widget::Label { flex, .. } => *flex,
     Widget::TextInput { flex, .. } => *flex,
+    Widget::TextArea { flex, .. } => *flex,
     Widget::NumberInput { flex, .. } => *flex,
     Widget::Autocomplete { flex, .. } => *flex,
     Widget::DatePicker { flex, .. } => *flex,
@@ -678,6 +811,11 @@ fn get_fixed_size(widget: &Widget) -> (f32, f32) {
       let h = if *height > 0.0 { *height } else { 32.0 };
       (w, h)
     }
+    Widget::TextArea { width, bounds, .. } => {
+      let w =
+        width.unwrap_or(if bounds.width > 0.0 { bounds.width } else { 300.0 });
+      (w, measure_height(widget, w))
+    }
     Widget::NumberInput { width, height, .. } => {
       let w = if *width > 0.0 { *width } else { 120.0 };
       let h = if *height > 0.0 { *height } else { 32.0 };
@@ -779,6 +917,10 @@ fn set_size(widget: &mut Widget, w: f32, h: f32) {
       *lh = h;
     }
     Widget::TextInput { bounds, .. } => {
+      bounds.width = w;
+      bounds.height = h;
+    }
+    Widget::TextArea { bounds, .. } => {
       bounds.width = w;
       bounds.height = h;
     }
@@ -893,6 +1035,10 @@ fn set_pos(widget: &mut Widget, x: f32, y: f32) {
       bounds.x = x;
       bounds.y = y;
     }
+    Widget::TextArea { bounds, .. } => {
+      bounds.x = x;
+      bounds.y = y;
+    }
     Widget::NumberInput { bounds, .. } => {
       bounds.x = x;
       bounds.y = y;
@@ -968,6 +1114,7 @@ fn get_grid_col(widget: &Widget) -> usize {
     Widget::Button { grid_col, .. } => grid_col.unwrap_or(0),
     Widget::Label { grid_col, .. } => grid_col.unwrap_or(0),
     Widget::TextInput { grid_col, .. } => grid_col.unwrap_or(0),
+    Widget::TextArea { grid_col, .. } => grid_col.unwrap_or(0),
     Widget::NumberInput { grid_col, .. } => grid_col.unwrap_or(0),
     Widget::Autocomplete { grid_col, .. } => grid_col.unwrap_or(0),
     Widget::DatePicker { grid_col, .. } => grid_col.unwrap_or(0),
@@ -1000,6 +1147,7 @@ fn get_grid_row(widget: &Widget) -> usize {
     Widget::Button { grid_row, .. } => grid_row.unwrap_or(0),
     Widget::Label { grid_row, .. } => grid_row.unwrap_or(0),
     Widget::TextInput { grid_row, .. } => grid_row.unwrap_or(0),
+    Widget::TextArea { grid_row, .. } => grid_row.unwrap_or(0),
     Widget::NumberInput { grid_row, .. } => grid_row.unwrap_or(0),
     Widget::Autocomplete { grid_row, .. } => grid_row.unwrap_or(0),
     Widget::DatePicker { grid_row, .. } => grid_row.unwrap_or(0),
@@ -1027,6 +1175,7 @@ fn get_explicit_grid_col(widget: &Widget) -> Option<usize> {
     Widget::Button { grid_col, .. } => *grid_col,
     Widget::Label { grid_col, .. } => *grid_col,
     Widget::TextInput { grid_col, .. } => *grid_col,
+    Widget::TextArea { grid_col, .. } => *grid_col,
     Widget::NumberInput { grid_col, .. } => *grid_col,
     Widget::Autocomplete { grid_col, .. } => *grid_col,
     Widget::DatePicker { grid_col, .. } => *grid_col,
@@ -1058,6 +1207,7 @@ fn get_explicit_grid_row(widget: &Widget) -> Option<usize> {
     Widget::Button { grid_row, .. } => *grid_row,
     Widget::Label { grid_row, .. } => *grid_row,
     Widget::TextInput { grid_row, .. } => *grid_row,
+    Widget::TextArea { grid_row, .. } => *grid_row,
     Widget::NumberInput { grid_row, .. } => *grid_row,
     Widget::Autocomplete { grid_row, .. } => *grid_row,
     Widget::DatePicker { grid_row, .. } => *grid_row,
@@ -1087,6 +1237,7 @@ fn get_col_span(widget: &Widget) -> usize {
     Widget::Button { col_span, .. } => *col_span,
     Widget::Label { col_span, .. } => *col_span,
     Widget::TextInput { col_span, .. } => *col_span,
+    Widget::TextArea { col_span, .. } => *col_span,
     Widget::NumberInput { col_span, .. } => *col_span,
     Widget::Autocomplete { col_span, .. } => *col_span,
     Widget::DatePicker { col_span, .. } => *col_span,
@@ -1115,6 +1266,7 @@ fn get_row_span(widget: &Widget) -> usize {
     Widget::Icon { row_span, .. } => *row_span,
     Widget::Label { row_span, .. } => *row_span,
     Widget::TextInput { row_span, .. } => *row_span,
+    Widget::TextArea { row_span, .. } => *row_span,
     Widget::NumberInput { row_span, .. } => *row_span,
     Widget::Autocomplete { row_span, .. } => *row_span,
     Widget::DatePicker { row_span, .. } => *row_span,

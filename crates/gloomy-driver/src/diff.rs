@@ -262,6 +262,7 @@ fn widget_bounds(widget: &Widget) -> WidgetBounds {
     Widget::Container { bounds, .. }
     | Widget::Button { bounds, .. }
     | Widget::TextInput { bounds, .. }
+    | Widget::TextArea { bounds, .. }
     | Widget::NumberInput { bounds, .. }
     | Widget::DatePicker { bounds, .. }
     | Widget::Autocomplete { bounds, .. }
@@ -298,6 +299,7 @@ fn widget_id(widget: &Widget) -> Option<&str> {
     Widget::Container { id, .. } => id.as_deref(),
     Widget::ToggleSwitch { id, .. }
     | Widget::TextInput { id, .. }
+    | Widget::TextArea { id, .. }
     | Widget::NumberInput { id, .. }
     | Widget::DatePicker { id, .. }
     | Widget::Autocomplete { id, .. }
@@ -357,31 +359,7 @@ pub fn collect_widgets(widget: &Widget) -> WidgetInfo {
 }
 
 fn widget_type_name(widget: &Widget) -> &'static str {
-  match widget {
-    Widget::Container { .. } => "Container",
-    Widget::Tab { .. } => "Tab",
-    Widget::Label { .. } => "Label",
-    Widget::Button { .. } => "Button",
-    Widget::ListView { .. } => "ListView",
-    Widget::Tree { .. } => "Tree",
-    Widget::ToggleSwitch { .. } => "ToggleSwitch",
-    Widget::ProgressBar { .. } => "ProgressBar",
-    Widget::RadioButton { .. } => "RadioButton",
-    Widget::Dropdown { .. } => "Dropdown",
-    Widget::Spacer { .. } => "Spacer",
-    Widget::Divider { .. } => "Divider",
-    Widget::Scrollbar { .. } => "Scrollbar",
-    Widget::DataGrid { .. } => "DataGrid",
-    Widget::KpiCard { .. } => "KpiCard",
-    Widget::TextInput { .. } => "TextInput",
-    Widget::NumberInput { .. } => "NumberInput",
-    Widget::Autocomplete { .. } => "Autocomplete",
-    Widget::DatePicker { .. } => "DatePicker",
-    Widget::Checkbox { .. } => "Checkbox",
-    Widget::Slider { .. } => "Slider",
-    Widget::Image { .. } => "Image",
-    Widget::Icon { .. } => "Icon",
-  }
+  widget.type_name()
 }
 
 #[cfg(test)]

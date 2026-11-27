@@ -11,3 +11,8 @@ build.log
 # Generated images
 *.png
 /catalog/
+# Golden images of the snapshot tests are tracked; their failure output
+# is not.
+!/tests/snapshots/*.png
+/tests/snapshots/*_actual.png
+/tests/snapshots/*_diff.png

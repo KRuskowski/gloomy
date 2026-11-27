@@ -262,31 +262,7 @@ impl DesignerApp {
 
   /// Returns a type name for display.
   pub fn widget_type_name(widget: &Widget) -> &'static str {
-    match widget {
-      Widget::Container { .. } => "Container",
-      Widget::Tab { .. } => "Tab",
-      Widget::Label { .. } => "Label",
-      Widget::Button { .. } => "Button",
-      Widget::ListView { .. } => "ListView",
-      Widget::Tree { .. } => "Tree",
-      Widget::ToggleSwitch { .. } => "ToggleSwitch",
-      Widget::ProgressBar { .. } => "ProgressBar",
-      Widget::RadioButton { .. } => "RadioButton",
-      Widget::Dropdown { .. } => "Dropdown",
-      Widget::Spacer { .. } => "Spacer",
-      Widget::Divider { .. } => "Divider",
-      Widget::Scrollbar { .. } => "Scrollbar",
-      Widget::DataGrid { .. } => "DataGrid",
-      Widget::KpiCard { .. } => "KpiCard",
-      Widget::TextInput { .. } => "TextInput",
-      Widget::NumberInput { .. } => "NumberInput",
-      Widget::Autocomplete { .. } => "Autocomplete",
-      Widget::DatePicker { .. } => "DatePicker",
-      Widget::Checkbox { .. } => "Checkbox",
-      Widget::Slider { .. } => "Slider",
-      Widget::Image { .. } => "Image",
-      Widget::Icon { .. } => "Icon",
-    }
+    widget.type_name()
   }
 
   /// Creates the designer's own UI layout.

@@ -22,6 +22,7 @@ pub mod key_chord;
 pub mod kpi;
 pub mod layout;
 pub mod layout_engine;
+pub mod paint;
 pub mod primitives;
 pub mod rect;
 pub mod renderer;
@@ -30,6 +31,7 @@ pub mod style;
 pub mod style_context;
 pub mod svg_loader;
 pub mod text;
+pub mod text_area;
 pub mod text_edit;
 pub mod text_layout;
 pub mod texture;
@@ -43,6 +45,7 @@ pub mod widget_state;
 #[cfg(test)]
 mod tests;
 
+pub use clipboard::{Clipboard, MemoryClipboard};
 pub use container::Container;
 pub use data_source::{CellValue, DataSource, VecDataSource};
 pub use datagrid::{
@@ -51,6 +54,7 @@ pub use datagrid::{
 };
 pub use glam::{Vec2, Vec4};
 pub use headless::{HeadlessConfig, HeadlessRenderer};
+pub use input::{InputEvent, Key, Modifiers, Shortcuts};
 pub use interaction::InteractionState;
 pub use kpi::{KpiCard, KpiCardStyle, KpiTrend, TrendDirection};
 pub use layout::{Align, Direction, Justify, Layout};
@@ -64,6 +68,10 @@ pub use style::{
 };
 pub use style_context::StyleContext;
 pub use text::TextRenderer;
+pub use text_area::{
+  handle_input_event, handle_pointer_event, scroll_at, PointerEvent,
+  SubmitMode, TextAreaStyle, TextEvent,
+};
 pub use theme::{srgb_hex, ColorPalette, PsychotropicPalette, Theme};
 pub use ui::{hit_test, load_ui, parse_ui, render_ui, RenderContext};
 pub use widget::{Widget, WidgetBounds};

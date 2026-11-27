@@ -6,6 +6,9 @@ All notable changes to Gloomy are listed here, newest first. Gloomy is in early 
 
 ### Added
 
+- A multi-line text box (`TextArea`) for writing messages. It wraps long lines, grows as you type up to a set number of lines and then scrolls, shows a placeholder while empty, and sends the message on Enter (Shift+Enter starts a new line; Ctrl+Enter or Shift+Enter can be chosen instead). It supports selecting with keyboard and mouse (double-click selects a word, triple-click a line), copy, cut and paste, undo and redo, word-by-word movement, and input methods for languages such as Chinese and Japanese.
+- Single-line text fields (`TextInput`) now have a movable cursor, text selection, undo and redo, copy and paste, and report Enter as "submitted".
+- Windows can receive input method (IME) text through the new `on_ime` callback.
 - Keyboard shortcuts for applications: bind key combinations such as `ctrl+k` or `shift+tab` to named actions with `Shortcuts` and look up which action a key press means.
 - Copy and paste can use the system clipboard on Linux (X11 and Wayland), Windows and macOS when Gloomy is built with the `clipboard` feature. Without it, an in-memory clipboard keeps copy and paste working inside the application.
 - A new built-in color theme, "Psychotropic": a near-black dark theme with warm khaki accents that matches the psychotropic.nvim editor colorscheme. It is available in code and as `themes/psychotropic.ron`.
@@ -15,6 +18,7 @@ All notable changes to Gloomy are listed here, newest first. Gloomy is in early 
 
 ### Changed
 
+- **Breaking:** text fields now keep their cursor and selection in the interaction state; key presses for text fields should go through `handle_input_event` (the old `handle_keyboard_event` still works for plain typing).
 - The built-in font was always Liberation Sans, although the file was named "Inter". The file now carries its real name and its license is included.
 - Text inside scrolling areas whose size changes often (such as a growing text box) no longer uses more and more graphics memory.
 

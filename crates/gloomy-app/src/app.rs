@@ -40,6 +40,10 @@ pub type ScrollFn = Box<
 pub type ModifiersChangedFn =
   Box<dyn FnMut(&mut GloomyWindow, winit::event::Modifiers)>;
 
+/// Callback for input method (IME) events: composition and committed
+/// text. Convert with `gloomy_core::input::InputEvent::from_winit_ime`.
+pub type ImeFn = Box<dyn FnMut(&mut GloomyWindow, winit::event::Ime)>;
+
 /// A gloomy application managing multiple windows.
 pub struct GloomyApp {
   draw_fn: Option<DrawFn>,
@@ -48,6 +52,7 @@ pub struct GloomyApp {
   keyboard_input_fn: Option<KeyboardInputFn>,
   scroll_fn: Option<ScrollFn>,
   modifiers_changed_fn: Option<ModifiersChangedFn>,
+  ime_fn: Option<ImeFn>,
   width: u32,
   height: u32,
   title: String,
@@ -72,6 +77,7 @@ impl GloomyApp {
       keyboard_input_fn: None,
       scroll_fn: None,
       modifiers_changed_fn: None,
+      ime_fn: None,
       width: 800,
       height: 600,
       title: "Gloomy".to_string(),
@@ -153,6 +159,17 @@ impl GloomyApp {
     self
   }
 
+  /// Sets the input method callback and enables IME input on the
+  /// window, so users can compose text (CJK input, dead keys, emoji
+  /// pickers). Committed text arrives as `Ime::Commit`.
+  pub fn on_ime<F>(mut self, f: F) -> Self
+  where
+    F: FnMut(&mut GloomyWindow, winit::event::Ime) + 'static,
+  {
+    self.ime_fn = Some(Box::new(f));
+    self
+  }
+
   /// Runs the application event loop.
   pub fn run(mut self) -> anyhow::Result<()> {
     let event_loop = EventLoop::new()?;
@@ -190,6 +207,9 @@ impl GloomyApp {
       None,
     ))?;
 
+    if self.ime_fn.is_some() {
+      window.set_ime_allowed(true);
+    }
     let gloomy_window =
       GloomyWindow::new(window, &instance, &adapter, &device)?;
 
@@ -299,6 +319,14 @@ impl GloomyApp {
 
         if event.state.is_pressed() {
           log::debug!("Key pressed: {:?}", event.logical_key);
+        }
+      }
+
+      WindowEvent::Ime(ime) => {
+        if let Some(win) = state.windows.get_mut(&window_id) {
+          if let Some(cb) = self.ime_fn.as_mut() {
+            cb(win, ime);
+          }
         }
       }
 

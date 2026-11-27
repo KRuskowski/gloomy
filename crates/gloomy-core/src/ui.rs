@@ -885,102 +885,12 @@ pub fn render_widget(widget: &Widget, ctx: &mut RenderContext) {
       );
     }
 
-    Widget::TextInput {
-      value,
-      placeholder,
-      id,
-      font_size,
-      text_align,
-      style,
-      bounds,
-      ..
-    } => {
-      let pos = ctx.offset + Vec2::new(bounds.x, bounds.y);
-      let size = Vec2::new(bounds.width, bounds.height);
+    Widget::TextInput { .. } => {
+      crate::text_area::render_text_input(widget, ctx);
+    }
 
-      let is_focused = ctx
-        .interaction
-        .map(|s| s.focused_id.as_deref() == Some(id))
-        .unwrap_or(false);
-
-      let box_style = if is_focused { &style.focused } else { &style.idle };
-
-      draw_box(ctx, pos, size, box_style);
-
-      // Draw error border if needed (overlay)
-      let has_error = ctx
-        .interaction
-        .as_ref()
-        .and_then(|i| i.validation_errors.get(id))
-        .map(|e| !e.is_empty())
-        .unwrap_or(false);
-
-      if has_error {
-        let center = pos + Vec2::new(bounds.width * 0.5, bounds.height * 0.5);
-        let half_size = Vec2::new(bounds.width * 0.5, bounds.height * 0.5);
-        ctx.primitives.draw_rect(
-          center,
-          half_size,
-          Vec4::new(1.0, 0.2, 0.2, 1.0),
-          style.idle.corner_radii,
-          1.5,
-        );
-      }
-
-      let text = if value.is_empty() { placeholder } else { value };
-      let col_tuple = if value.is_empty() {
-        style.placeholder_color
-      } else {
-        style.text_color
-      };
-      let col = Vec4::new(col_tuple.0, col_tuple.1, col_tuple.2, col_tuple.3);
-
-      let size_val = if *font_size > 0.0 { *font_size } else { 14.0 };
-
-      // Measure and position text
-      // (Assuming Left align for now as per original code logic usually hardcoded x=8.0)
-      // Original code: text_pos = pos + Vec2::new(8.0, ...)
-
-      let text_dims = ctx.text.measure(text, size_val, style.font.as_deref());
-      let text_pos = pos + Vec2::new(8.0, (bounds.height - text_dims.y) * 0.5);
-
-      ctx.text.draw(
-        ctx.device,
-        ctx.queue,
-        text,
-        text_pos,
-        size_val,
-        col,
-        HorizontalAlign::Left,
-        style.font.as_deref(),
-      );
-
-      // Draw cursor if focused
-      if is_focused {
-        let align_x = 8.0;
-        let cursor_x = if value.is_empty() {
-          align_x
-        } else {
-          let val_dims =
-            ctx.text.measure(value, size_val, style.font.as_deref());
-          align_x + val_dims.x + 2.0
-        };
-
-        let cursor_pos = pos + Vec2::new(cursor_x + 1.0, bounds.height * 0.5);
-        let cursor_col = Vec4::new(
-          style.cursor_color.0,
-          style.cursor_color.1,
-          style.cursor_color.2,
-          style.cursor_color.3,
-        );
-        ctx.primitives.draw_rect(
-          cursor_pos,
-          Vec2::new(1.0, size_val * 0.8 * 0.5),
-          cursor_col,
-          [0.0; 4],
-          0.0,
-        );
-      }
+    Widget::TextArea { .. } => {
+      crate::text_area::render_text_area(widget, ctx);
     }
 
     Widget::Spacer { .. } => {}
@@ -2820,7 +2730,8 @@ pub fn hit_test<'a>(
         None
       }
     }
-    Widget::TextInput { bounds, id, .. } => {
+    Widget::TextInput { bounds, id, .. }
+    | Widget::TextArea { bounds, id, .. } => {
       if point.x >= bounds.x
         && point.x <= bounds.x + bounds.width
         && point.y >= bounds.y
@@ -3340,6 +3251,7 @@ pub fn find_widget_mut<'a>(
   // Phase 1: check whether this node itself matches.
   let is_match = match &*root {
     Widget::TextInput { id: w_id, .. }
+    | Widget::TextArea { id: w_id, .. }
     | Widget::Checkbox { id: w_id, .. }
     | Widget::Slider { id: w_id, .. }
     | Widget::NumberInput { id: w_id, .. }
@@ -3537,48 +3449,28 @@ pub fn handle_keyboard_event(
     return true;
   }
 
-  // 2. Dispatch to focused widget
-  if let Some(focused_id) = interaction.focused_id.clone() {
-    if let Some(widget) = find_widget_mut(root, &focused_id) {
-      changed = handle_text_input_to_widget(widget, event);
-    }
-  }
-
-  changed
-}
-
-fn handle_text_input_to_widget(
-  widget: &mut Widget,
-  event: &winit::event::KeyEvent,
-) -> bool {
-  let mut changed = false;
-
-  if let Widget::TextInput { value, .. } = widget {
-    match &event.logical_key {
-      Key::Named(NamedKey::Backspace) => {
-        if value.pop().is_some() {
-          changed = true;
-        }
-      }
-      Key::Character(c) => {
-        if !c.chars().any(|ch| ch.is_control()) {
-          value.push_str(c);
-          changed = true;
-        }
-      }
-      Key::Named(NamedKey::Space) => {
-        value.push(' ');
-        changed = true;
-      }
-      _ => {}
-    }
+  // 2. Text fields get the key through the editor. Without modifier
+  // state, only plain typing and navigation work here; use
+  // `text_area::handle_input_event` with `InputEvent::from_winit` for
+  // shortcuts, selection and the clipboard.
+  if let Some(ev) = crate::input::InputEvent::from_winit(
+    event,
+    winit::keyboard::ModifiersState::empty(),
+  ) {
+    let mut clipboard = crate::clipboard::NoClipboard;
+    changed = crate::text_area::handle_input_event(
+      root,
+      interaction,
+      &ev,
+      &mut clipboard,
+    );
   }
 
   changed
 }
 
 /// Helper to render a styled box (shadow, background, border).
-fn draw_box(
+pub(crate) fn draw_box(
   ctx: &mut RenderContext,
   pos: Vec2,  // Top-left
   size: Vec2, // Width/Height (full)

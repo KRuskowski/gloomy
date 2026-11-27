@@ -56,6 +56,22 @@ Input handling is centralized in `gloomy-app` and propagated via `InteractionSta
 - **Events**: Input events mutate the state, triggering a new UI generation/render cycle.
 
 
+## Text, Editing and Chat Widgets
+
+These modules in `gloomy-core` work together for text-heavy UIs such as chat clients:
+
+- `fonts`: the embedded Liberation Sans and Mono faces, shared by the renderer and CPU-side measuring, so text can be wrapped during layout without a GPU.
+- `text_layout`: wraps runs of styled text into lines and maps between byte offsets and positions (carets, hit testing, selection rectangles).
+- `text_edit`: `TextEditor`, the editing core (cursor, selection, word motion, undo, clipboard) used by `TextInput` and `TextArea`.
+- `input`: toolkit-neutral `InputEvent`s converted from winit, and `Shortcuts` for application key bindings. `clipboard`: the `Clipboard` trait with memory and system implementations.
+- `text_area`: the `TextArea` widget and the input routing functions `handle_input_event`, `handle_pointer_event` and `scroll_at`. Editing state is kept in `InteractionState` by widget id.
+- `markdown`: Markdown to rich text blocks, block layout, the `Markdown` widget and its incremental `MarkdownDocument` cache.
+- `virtual_list`: the `VirtualList` widget, which lays out and draws only visible items using cached heights from `layout_engine::measure_height`.
+- `tab_bar`, `overlay`: the `TabBar` widget, and modal dialogs and toasts built as an overlay layer drawn by `ui::render_overlay` after the main tree, because the renderer draws all shapes before all text.
+- `paint`: small drawing helpers (rectangles, laid-out text) shared by these widgets.
+
+Rows and columns ask height-for-width widgets (text areas, Markdown, and auto-height containers holding them) for their height at the width they receive, so wrapped text pushes its neighbours down. Containers cache their layout; call `mark_dirty()` on the root before `compute_layout` after content changed.
+
 ## High-Performance Data Strategy (Excel-like Workloads)
 
 For applications handling millions of rows (e.g., large data grids), Gloomy employs a specific architecture to avoid performance pitfalls:

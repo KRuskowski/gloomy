@@ -172,7 +172,7 @@ More detail is in [docs/theming.md](docs/theming.md).
 
 Further pages: [widget overview](docs/widgets/overview.md), [Tab](docs/widgets/tab.md), [Tree](docs/widgets/tree.md), [DataGrid](docs/datagrid.md), [rich text markup](docs/rich_text.md).
 
-Text is drawn with `wgpu_text`. The renderer embeds Inter Regular as its default font; `GloomyRenderer::add_font` registers more fonts by name for widgets' `font` field. `svg_loader::load_svg_texture` rasterizes an SVG into a texture.
+Text is drawn with `wgpu_text`. The renderer embeds the Liberation Sans family (regular, bold, italic, bold italic) and Liberation Mono (regular, bold), registered as `regular`, `bold`, `italic`, `bold-italic`, `mono` and `mono-bold`; rich text `<b>`, `<i>` and `<code>` switch between them. `gloomy_core::fonts` measures text with the same faces on the CPU, which is how the text area and Markdown widgets wrap text during layout. `GloomyRenderer::add_font` registers more fonts by name for widgets' `font` field. `svg_loader::load_svg_texture` rasterizes an SVG into a texture.
 
 ## Headless rendering and testing
 
@@ -239,7 +239,7 @@ The repository's `rustfmt.toml` uses two-space indentation and a 79-column limit
 - Text is not clipped to its container in headless renders (`text_clipping_demo`).
 - `Divider` widgets do not appear in `divider_demo`.
 - DataGrid cell text sits below the vertical center of its row.
-- The checkbox check mark is drawn as U+2713, which the embedded Inter font does not contain, so checked boxes show a placeholder glyph.
+- The checkbox check mark is drawn as U+2713, which the embedded Liberation Sans font does not contain, so checked boxes show a placeholder glyph.
 
 ## License
 

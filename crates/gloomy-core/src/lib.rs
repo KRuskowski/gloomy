@@ -12,6 +12,7 @@
 pub mod container;
 pub mod data_source;
 pub mod datagrid;
+pub mod fonts;
 pub mod headless;
 pub mod image_renderer;
 pub mod interaction;

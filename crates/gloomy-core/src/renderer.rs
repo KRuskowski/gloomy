@@ -7,9 +7,6 @@ use crate::texture::Texture;
 use glam::{Vec2, Vec4};
 use std::collections::HashMap;
 
-/// Default embedded font (Inter Regular).
-const DEFAULT_FONT: &[u8] = include_bytes!("fonts/Inter-Regular.ttf");
-
 /// Main renderer managing GPU resources and render passes.
 pub struct GloomyRenderer {
   primitives: PrimitiveRenderer,
@@ -44,11 +41,12 @@ impl GloomyRenderer {
     let overlay_primitives =
       PrimitiveRenderer::new(device, format, width, height);
 
-    let text = TextRenderer::new(device, format, width, height, DEFAULT_FONT);
-
-    // Initial output text renderer for overlay (lightweight, default font only)
+    // Both layers get all embedded faces (sans, bold, italic, mono), so
+    // rich text and Markdown can switch faces anywhere.
+    let text =
+      TextRenderer::with_embedded_fonts(device, format, width, height);
     let overlay_text =
-      TextRenderer::new(device, format, width, height, DEFAULT_FONT);
+      TextRenderer::with_embedded_fonts(device, format, width, height);
 
     let images = ImageRenderer::new(device, format, width, height);
 

@@ -73,8 +73,11 @@ pub struct TextRenderer {
   fonts: HashMap<String, FontId>,
   font_instances: Vec<FontArc>,
   font_registry: FontRegistry,
-  /// Cache for glyph dimensions: (char, size_x10) -> width
-  glyph_cache: HashMap<(char, u32), f32>,
+  /// Cache for glyph dimensions: (char, size_x10, font id) -> width
+  glyph_cache: HashMap<(char, u32, usize), f32>,
+  /// Clip rectangles drawn in the current frame; brushes for other
+  /// rectangles are dropped after rendering.
+  used_clips: std::collections::HashSet<(u32, u32, u32, u32)>,
   width: u32,
   height: u32,
   pending: Vec<(
@@ -93,6 +96,67 @@ pub struct TextRenderer {
 }
 
 impl TextRenderer {
+  /// Creates a text renderer with Gloomy's embedded faces (see
+  /// [`crate::fonts`]): Liberation Sans regular, bold, italic and bold
+  /// italic, and Liberation Mono regular and bold. They are registered as
+  /// `regular` (also `default`), `bold`, `italic`, `bold-italic`, `mono`
+  /// and `mono-bold`.
+  pub fn with_embedded_fonts(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+    width: u32,
+    height: u32,
+  ) -> Self {
+    use crate::fonts::FontFace;
+    let all_fonts = crate::fonts::faces().to_vec();
+    let brush = BrushBuilder::using_fonts(all_fonts.clone())
+      .initial_cache_size((2048, 2048))
+      .build(device, width, height, format);
+
+    let mut fonts = HashMap::new();
+    fonts.insert("default".to_string(), FontId(0));
+    fonts.insert("monospace".to_string(), FontId(FontFace::Mono.index()));
+    for face in FontFace::ALL {
+      fonts.insert(face.name().to_string(), FontId(face.index()));
+    }
+
+    let mut font_registry = FontRegistry::new("default".to_string());
+    font_registry.register_family(FontFamily {
+      name: "default".to_string(),
+      regular_id: FontId(FontFace::Sans.index()),
+      bold_id: Some(FontId(FontFace::SansBold.index())),
+      italic_id: Some(FontId(FontFace::SansItalic.index())),
+      bold_italic_id: Some(FontId(FontFace::SansBoldItalic.index())),
+    });
+    let mono = FontFamily {
+      name: "mono".to_string(),
+      regular_id: FontId(FontFace::Mono.index()),
+      bold_id: Some(FontId(FontFace::MonoBold.index())),
+      italic_id: None,
+      bold_italic_id: None,
+    };
+    font_registry.register_family(mono.clone());
+    font_registry
+      .register_family(FontFamily { name: "monospace".to_string(), ..mono });
+
+    Self {
+      brush,
+      fonts,
+      font_instances: all_fonts,
+      font_registry,
+      clip_brushes: HashMap::new(),
+      format,
+      width,
+      height,
+      pending: Vec::new(),
+      current_scissor: None,
+      screen_size: Vec2::new(width as f32, height as f32),
+      scale_factor: 1.0,
+      glyph_cache: HashMap::new(),
+      used_clips: std::collections::HashSet::new(),
+    }
+  }
+
   /// Creates a new text renderer with font variants.
   pub fn new(
     device: &wgpu::Device,
@@ -137,6 +201,7 @@ impl TextRenderer {
       screen_size: Vec2::new(width as f32, height as f32),
       scale_factor: 1.0, // Default 1.0, updated via resize
       glyph_cache: HashMap::new(),
+      used_clips: std::collections::HashSet::new(),
     }
   }
 
@@ -223,6 +288,7 @@ impl TextRenderer {
       screen_size: Vec2::new(width as f32, height as f32),
       scale_factor: 1.0,
       glyph_cache: HashMap::new(),
+      used_clips: std::collections::HashSet::new(),
     }
   }
 
@@ -363,6 +429,7 @@ impl TextRenderer {
       screen_size: Vec2::new(width as f32, height as f32),
       scale_factor: 1.0,
       glyph_cache: HashMap::new(),
+      used_clips: std::collections::HashSet::new(),
     }
   }
 
@@ -380,28 +447,33 @@ impl TextRenderer {
     self.font_instances.push(font);
   }
 
-  /// Gets the appropriate font name based on family and style flags.
+  /// Gets the registered font name for a family and style flags.
+  ///
+  /// Returns the name of the bold/italic variant when the family has one
+  /// (for the embedded faces: `bold`, `italic`, `bold-italic`,
+  /// `mono-bold`), otherwise the family name itself.
   pub fn get_font_for_style<'a>(
-    &self,
+    &'a self,
     family_name: Option<&'a str>,
     bold: bool,
     italic: bool,
   ) -> Option<&'a str> {
-    // Use font registry to get font ID
-    if let Some(font_id) =
-      self.font_registry.get_font_id(family_name, bold, italic)
+    if let Some(id) = self.font_registry.get_font_id(family_name, bold, italic)
     {
-      // Map FontId back to font name for compatibility
-      // For now, return family name or "Roboto" as default
-      family_name.or(Some("Roboto"))
-    } else {
-      // Fallback to old logic for backwards compatibility
-      match (bold, italic) {
-        (true, true) => Some("bold-italic"),
-        (true, false) => Some("bold"),
-        (false, true) => Some("italic"),
-        (false, false) => family_name.or(Some("regular")),
+      if let Some((name, _)) = self
+        .fonts
+        .iter()
+        .filter(|(_, v)| **v == id)
+        .min_by_key(|(k, _)| k.len())
+      {
+        return Some(name.as_str());
       }
+    }
+    match (bold, italic) {
+      (true, true) => Some("bold-italic"),
+      (true, false) => Some("bold"),
+      (false, true) => Some("italic"),
+      (false, false) => family_name.or(Some("regular")),
     }
   }
 
@@ -544,6 +616,7 @@ impl TextRenderer {
         })
         .collect::<Vec<_>>();
       if let Some(rect) = scissor {
+        self.used_clips.insert(rect);
         if !self.clip_brushes.contains_key(&rect) {
           let brush = BrushBuilder::using_fonts(self.font_instances.clone())
             .initial_cache_size((2048, 2048))
@@ -580,6 +653,12 @@ impl TextRenderer {
       brush.draw(&mut rpass);
       start = end;
     }
+
+    // Each clip brush owns a large glyph atlas. Drop the ones this frame
+    // did not use, so a clip rectangle that changes size every frame (a
+    // growing text box) does not pile up atlases.
+    let used = std::mem::take(&mut self.used_clips);
+    self.clip_brushes.retain(|rect, _| used.contains(rect));
 
     self.current_scissor = None;
   }
@@ -621,20 +700,19 @@ impl TextRenderer {
     size: f32,
     font_name: Option<&str>,
   ) -> f32 {
+    let font_id = font_name
+      .and_then(|name| self.fonts.get(name))
+      .copied()
+      .unwrap_or(FontId(0));
+
     // Convert size to integer key (multiply by 10 for precision)
     let size_key = (size * 10.0) as u32;
-    let cache_key = (c, size_key);
+    let cache_key = (c, size_key, font_id.0);
 
     // Check cache first
     if let Some(&width) = self.glyph_cache.get(&cache_key) {
       return width;
     }
-
-    // Measure and cache
-    let font_id = font_name
-      .and_then(|name| self.fonts.get(name))
-      .copied()
-      .unwrap_or(FontId(0));
 
     let font = &self.font_instances[font_id.0];
     let scaled_font = font.as_scaled(size);

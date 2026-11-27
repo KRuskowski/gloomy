@@ -41,6 +41,7 @@ pub struct HeadlessRenderer {
   renderer: GloomyRenderer,
   width: u32,
   height: u32,
+  adapter_info: wgpu::AdapterInfo,
 }
 
 impl HeadlessRenderer {
@@ -48,7 +49,9 @@ impl HeadlessRenderer {
   ///
   /// Attempts hardware GPU first, then falls back to software
   /// rendering if `force_fallback_adapter` is set or no hardware
-  /// GPU is available.
+  /// GPU is available. Setting the `WGPU_ADAPTER_NAME` environment
+  /// variable (a case-insensitive substring such as `llvmpipe`) selects
+  /// an adapter by name instead.
   pub fn new(config: HeadlessConfig) -> anyhow::Result<Self> {
     Self::new_async(config)
   }
@@ -59,7 +62,15 @@ impl HeadlessRenderer {
       ..Default::default()
     });
 
+    // WGPU_ADAPTER_NAME (for example "llvmpipe") picks an adapter by
+    // name, which makes renders reproducible across machines.
+    let named = std::env::var("WGPU_ADAPTER_NAME")
+      .ok()
+      .and_then(|_| wgpu::util::initialize_adapter_from_env(&instance, None));
     let adapter = pollster::block_on(async {
+      if named.is_some() {
+        return named;
+      }
       // Try with requested fallback setting first.
       let adapter = instance
         .request_adapter(&wgpu::RequestAdapterOptions {
@@ -83,6 +94,7 @@ impl HeadlessRenderer {
     })
     .ok_or_else(|| anyhow::anyhow!("No suitable GPU adapter found"))?;
 
+    let adapter_info = adapter.get_info();
     let (device, queue) = pollster::block_on(adapter.request_device(
       &wgpu::DeviceDescriptor {
         label: Some("headless"),
@@ -128,7 +140,13 @@ impl HeadlessRenderer {
       renderer,
       width: config.width,
       height: config.height,
+      adapter_info,
     })
+  }
+
+  /// Information about the GPU adapter in use (name, backend, type).
+  pub fn adapter_info(&self) -> &wgpu::AdapterInfo {
+    &self.adapter_info
   }
 
   /// Returns a mutable reference to the underlying renderer.

@@ -10,6 +10,59 @@ pub struct TextStyle {
   pub bold: bool,
   pub italic: bool,
   pub underline: bool,
+  /// Draw a line through the text.
+  #[serde(default)]
+  pub strikethrough: bool,
+  /// Use the monospace face (also selected by `font_family: "mono"`).
+  #[serde(default)]
+  pub monospace: bool,
+  /// Background behind the text, as for inline code.
+  #[serde(default)]
+  pub background: Option<(f32, f32, f32, f32)>,
+  /// Link target; widgets that support links report it on click.
+  #[serde(default)]
+  pub link: Option<String>,
+}
+
+impl TextStyle {
+  /// The embedded font face for this style's family and flags.
+  pub fn face(&self) -> crate::fonts::FontFace {
+    let mono = self.monospace
+      || matches!(
+        self.font_family.as_deref(),
+        Some("mono") | Some("monospace") | Some("mono-bold")
+      );
+    crate::fonts::FontFace::from_flags(mono, self.bold, self.italic)
+  }
+
+  /// A style with the given color and defaults otherwise.
+  pub fn colored(color: (f32, f32, f32, f32)) -> Self {
+    Self { color, ..Default::default() }
+  }
+
+  /// This style in bold.
+  pub fn bold(mut self) -> Self {
+    self.bold = true;
+    self
+  }
+
+  /// This style in italic.
+  pub fn italic(mut self) -> Self {
+    self.italic = true;
+    self
+  }
+
+  /// This style in the monospace face.
+  pub fn mono(mut self) -> Self {
+    self.monospace = true;
+    self
+  }
+
+  /// This style at a font size.
+  pub fn sized(mut self, size: f32) -> Self {
+    self.font_size = Some(size);
+    self
+  }
 }
 
 impl Default for TextStyle {
@@ -21,6 +74,10 @@ impl Default for TextStyle {
       bold: false,
       italic: false,
       underline: false,
+      strikethrough: false,
+      monospace: false,
+      background: None,
+      link: None,
     }
   }
 }
@@ -192,6 +249,8 @@ impl MarkupParser {
       "bold" | "b" => TagType::Bold,
       "italic" | "i" => TagType::Italic,
       "underline" | "u" => TagType::Underline,
+      "strike" | "del" => TagType::Strike,
+      "code" | "mono" => TagType::Mono,
       "span" => TagType::Span,
       _ => {
         return Err(format!("Unknown tag: {}", tag_name));
@@ -330,6 +389,12 @@ impl MarkupParser {
       TagType::Underline => {
         style.underline = true;
       }
+      TagType::Strike => {
+        style.strikethrough = true;
+      }
+      TagType::Mono => {
+        style.monospace = true;
+      }
       TagType::Span => {
         // Apply all attributes
         if let Some(color_str) = attrs.get("color") {
@@ -406,6 +471,8 @@ enum TagType {
   Bold,
   Italic,
   Underline,
+  Strike,
+  Mono,
   Span,
 }
 
@@ -505,6 +572,21 @@ mod tests {
     assert!(rt.spans[1].style.bold);
     assert_eq!(rt.spans[2].text, " Plain");
     assert!(!rt.spans[2].style.bold);
+  }
+
+  #[test]
+  fn test_strike_and_mono_tags() {
+    let rt = RichText::parse(
+      "<strike>old</strike> <code>x</code>",
+      TextStyle::default(),
+    );
+    assert!(rt.spans[0].style.strikethrough);
+    assert!(rt.spans[2].style.monospace);
+    assert_eq!(rt.spans[2].style.face(), crate::fonts::FontFace::Mono);
+    assert_eq!(
+      TextStyle::default().bold().italic().face(),
+      crate::fonts::FontFace::SansBoldItalic
+    );
   }
 
   #[test]

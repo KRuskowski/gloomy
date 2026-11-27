@@ -245,9 +245,7 @@ fn render_text_field(
           color: default_color,
           font_size: Some(default_size),
           font_family: default_font.map(|s| s.to_string()),
-          bold: false,
-          italic: false,
-          underline: false,
+          ..Default::default()
         };
         let parsed = RichText::parse(text, base_style);
         tracker.store_by_hash(cache_key, parsed.clone());
@@ -260,9 +258,7 @@ fn render_text_field(
         color: default_color,
         font_size: Some(default_size),
         font_family: default_font.map(|s| s.to_string()),
-        bold: false,
-        italic: false,
-        underline: false,
+        ..Default::default()
       };
       RichText::parse(text, base_style)
     };
@@ -309,11 +305,16 @@ fn render_rich_text(
     let base_font = span.style.font_family.as_deref();
 
     // Select appropriate font variant based on bold/italic flags
-    let font_name = ctx.text.get_font_for_style(
-      base_font,
-      span.style.bold,
-      span.style.italic,
-    );
+    let mono_name = span.style.monospace.then_some("mono");
+    let font_name = ctx
+      .text
+      .get_font_for_style(
+        mono_name.or(base_font),
+        span.style.bold,
+        span.style.italic,
+      )
+      .map(str::to_string);
+    let font_name = font_name.as_deref();
 
     // Render each character with cached measurements
     for ch in span.text.chars() {
@@ -341,6 +342,16 @@ fn render_rich_text(
         ctx.primitives.draw_line(
           Vec2::new(char_pos.x, underline_y),
           Vec2::new(char_pos.x + char_width, underline_y),
+          1.0,
+          Vec4::from(span.style.color),
+        );
+      }
+
+      if span.style.strikethrough {
+        let strike_y = char_pos.y + size * 0.55;
+        ctx.primitives.draw_line(
+          Vec2::new(char_pos.x, strike_y),
+          Vec2::new(char_pos.x + char_width, strike_y),
           1.0,
           Vec4::from(span.style.color),
         );

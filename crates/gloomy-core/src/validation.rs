@@ -110,7 +110,8 @@ mod tests {
   #[test]
   fn email_rule_accepts_addresses_and_rejects_junk() {
     let rule = ValidationRule::Email;
-    for ok in ["a@b.de", "first.last+tag@mail.example.museum", "x_y-z@a-b.io"] {
+    for ok in ["a@b.de", "first.last+tag@mail.example.museum", "x_y-z@a-b.io"]
+    {
       assert_eq!(rule.validate(ok), Ok(()), "{ok}");
     }
     // Empty values pass every rule but Required.

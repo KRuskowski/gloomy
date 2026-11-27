@@ -12,10 +12,13 @@ The library is in early development. The API changes between commits and nothing
 | ![DataGrid](snapshots/gallery-datagrid.png) | ![Flex and grid layout](snapshots/gallery-layout.png) |
 | ![Built-in dark theme](snapshots/gallery-theme-dark.png) | ![Built-in light theme](snapshots/gallery-theme-light.png) |
 
-The images are rendered headlessly by `examples/render_screenshots.rs`. To regenerate them into `snapshots/`, run:
+![Chat client demo in the Psychotropic theme](snapshots/gallery-chat.png)
+
+The images are rendered headlessly by `examples/render_screenshots.rs`, and the chat client by `examples/chat_demo.rs`. To regenerate them into `snapshots/`, run:
 
 ```sh
 cargo run --example render_screenshots
+cargo run --example chat_demo -- --png snapshots/gallery-chat.png
 ```
 
 It needs no display. On a machine without a GPU, wgpu uses a software Vulkan driver such as lavapipe if one is installed.
@@ -165,6 +168,7 @@ More detail is in [docs/theming.md](docs/theming.md).
 | `VirtualList` | Scrolling column of any widgets, drawing only the visible ones; sticks to the bottom for chat transcripts. |
 | `Tree` | Expandable tree of nodes. |
 | `Tab` | Tab bar with one content widget per tab. |
+| `TabBar` | Tabs with status dots, badges and close buttons for switching sessions or agents; holds no content. |
 | `DataGrid` | Table over a `DataSource`, with sorting, selection, column widths and cell editing. |
 | `KpiCard` | Title, value and trend for a dashboard metric. |
 | `Scrollbar` | Scrollbar drawn from content size, viewport size and offset. |
@@ -173,7 +177,7 @@ More detail is in [docs/theming.md](docs/theming.md).
 | `Image` | Raster image loaded from a file path. |
 | `Icon` | Texture registered with the renderer under a name. |
 
-Further pages: [widget overview](docs/widgets/overview.md), [TextArea](docs/widgets/text_area.md), [Markdown](docs/widgets/markdown.md), [VirtualList](docs/widgets/virtual_list.md), [Tab](docs/widgets/tab.md), [Tree](docs/widgets/tree.md), [DataGrid](docs/datagrid.md), [rich text markup](docs/rich_text.md).
+Further pages: [widget overview](docs/widgets/overview.md), [TextArea](docs/widgets/text_area.md), [Markdown](docs/widgets/markdown.md), [VirtualList](docs/widgets/virtual_list.md), [TabBar](docs/widgets/tab_bar.md), [dialogs and toasts](docs/overlays.md), [input, shortcuts and clipboard](docs/input.md), [Tab](docs/widgets/tab.md), [Tree](docs/widgets/tree.md), [DataGrid](docs/datagrid.md), [rich text markup](docs/rich_text.md).
 
 Text is drawn with `wgpu_text`. The renderer embeds the Liberation Sans family (regular, bold, italic, bold italic) and Liberation Mono (regular, bold), registered as `regular`, `bold`, `italic`, `bold-italic`, `mono` and `mono-bold`; rich text `<b>`, `<i>` and `<code>` switch between them. `gloomy_core::fonts` measures text with the same faces on the CPU, which is how the text area and Markdown widgets wrap text during layout. `GloomyRenderer::add_font` registers more fonts by name for widgets' `font` field. `svg_loader::load_svg_texture` rasterizes an SVG into a texture.
 
@@ -205,6 +209,7 @@ Run any example with `cargo run --example <name>`. A few starting points:
 | `basic_components` | Input handling with buttons, a text input, a checkbox and a slider. |
 | `widgets_showcase` | Toggle switches, radio buttons, a dropdown and a progress bar. |
 | `theme_switcher` | Switching between the built-in themes at runtime. |
+| `chat_demo` | A chat client: agent tabs, Markdown transcript, growing composer, toasts and a dialog. |
 | `simple_datagrid` | DataGrid with sorting, multi-selection and column resizing. |
 | `dashboard_demo` | KPI cards in a grid. |
 | `grid_ui` | A calculator keypad laid out as a grid from RON. |
@@ -212,7 +217,7 @@ Run any example with `cargo run --example <name>`. A few starting points:
 | `headless_demo` | Rendering to a PNG without a window. |
 | `render_screenshots` | The screenshot gallery above. |
 
-[examples/README.md](examples/README.md) describes more of them. Windowed examples need a display; `headless_demo`, `ron_to_png`, `visual_test` and `render_screenshots` do not.
+[examples/README.md](examples/README.md) describes more of them. Windowed examples need a display; `headless_demo`, `ron_to_png`, `visual_test`, `render_screenshots` and `chat_demo --png` do not.
 
 ## Crate layout
 

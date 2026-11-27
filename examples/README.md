@@ -23,6 +23,14 @@ cargo run --example <example_name>
   cargo run --example hello_gloomy
   ```
 
+### Chat client
+
+- **`chat_demo`** - A chat window: agent tabs, a Markdown transcript in a virtual list that follows streaming replies, a growing composer with selection and clipboard, toasts and a confirmation dialog, in the Psychotropic theme. `--png FILE` renders it headlessly (add `--modal` for the dialog).
+  ```bash
+  cargo run --example chat_demo
+  cargo run --example chat_demo -- --png chat.png
+  ```
+
 ### Widget Showcases
 
 - **`basic_components`** - Interactive showcase of all basic widgets

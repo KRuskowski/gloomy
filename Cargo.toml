@@ -112,3 +112,9 @@ name = "render_screenshots"
 path = "examples/render_screenshots.rs"
 # Run the scene tests with `cargo test`.
 test = true
+
+[[example]]
+name = "chat_demo"
+path = "examples/chat_demo.rs"
+# Run the demo's model tests with `cargo test`.
+test = true

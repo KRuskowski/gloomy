@@ -23,6 +23,8 @@ All notable changes to Gloomy are listed here, newest first. Gloomy is in early 
 
 ### Changed
 
+- **Breaking:** there are new kinds of widgets (`TextArea`, `Markdown`, `VirtualList`, `TabBar`). Programs that handle every kind of widget in a `match` must add cases for them (or a catch-all).
+- **Breaking:** rich text styles (`TextStyle`) have new settings (strikethrough, monospace, background, link). Code that spells out every setting must add them or end with `..Default::default()`. Saved styles in RON files still load.
 - **Breaking:** text fields now keep their cursor and selection in the interaction state; key presses for text fields should go through `handle_input_event` (the old `handle_keyboard_event` still works for plain typing).
 - The built-in font was always Liberation Sans, although the file was named "Inter". The file now carries its real name and its license is included.
 - Text inside scrolling areas whose size changes often (such as a growing text box) no longer uses more and more graphics memory.

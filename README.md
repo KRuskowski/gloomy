@@ -129,7 +129,7 @@ let button = ButtonStyle {
 };
 ```
 
-A `Theme` is a named palette of semantic colors: background, surface, primary, text, success, warning, error, border and so on. `Theme::dark()`, `Theme::light()` and `Theme::high_contrast()` are built in, and `Theme::load` reads one from RON (see `themes/`). Widgets do not read the theme on their own: an application looks colors up through a `StyleContext` and puts them into widget styles, as `examples/theme_switcher.rs` does. `gloomy_driver::apply_theme` recolors an existing widget tree from a theme in one pass.
+A `Theme` is a named palette of semantic colors: background, surface, primary, text, success, warning, error, border and so on. `Theme::dark()`, `Theme::light()`, `Theme::high_contrast()` and `Theme::psychotropic()` (matching the psychotropic.nvim colorscheme) are built in, and `Theme::load` reads one from RON (see `themes/`). Widgets do not read the theme on their own: an application looks colors up through a `StyleContext` and puts them into widget styles, as `examples/theme_switcher.rs` does. `gloomy_driver::apply_theme` recolors an existing widget tree from a theme in one pass.
 
 ```rust
 use gloomy_core::style::GlobalStyle;

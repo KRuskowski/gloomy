@@ -60,6 +60,6 @@ pub use style::{
 };
 pub use style_context::StyleContext;
 pub use text::TextRenderer;
-pub use theme::{ColorPalette, Theme};
+pub use theme::{srgb_hex, ColorPalette, PsychotropicPalette, Theme};
 pub use ui::{hit_test, load_ui, parse_ui, render_ui, RenderContext};
 pub use widget::{Widget, WidgetBounds};

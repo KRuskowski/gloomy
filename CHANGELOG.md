@@ -6,6 +6,8 @@ All notable changes to Gloomy are listed here, newest first. Gloomy is in early 
 
 ### Added
 
+- Keyboard shortcuts for applications: bind key combinations such as `ctrl+k` or `shift+tab` to named actions with `Shortcuts` and look up which action a key press means.
+- Copy and paste can use the system clipboard on Linux (X11 and Wayland), Windows and macOS when Gloomy is built with the `clipboard` feature. Without it, an in-memory clipboard keeps copy and paste working inside the application.
 - A new built-in color theme, "Psychotropic": a near-black dark theme with warm khaki accents that matches the psychotropic.nvim editor colorscheme. It is available in code and as `themes/psychotropic.ron`.
 - Colors can be written as the usual hex codes (`#f9cb52`) with `srgb_hex`, which converts them so they appear exactly as in design tools and editors.
 - Bold, italic and monospace text. Gloomy now ships the complete Liberation Sans family and Liberation Mono, so `<b>`, `<i>` and the new `<code>` tag in rich text really change the font. The new `<strike>` tag crosses text out.

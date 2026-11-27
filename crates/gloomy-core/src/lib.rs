@@ -9,12 +9,14 @@
 //! - Interactive UI elements (buttons)
 //! - GPU context management
 
+pub mod clipboard;
 pub mod container;
 pub mod data_source;
 pub mod datagrid;
 pub mod fonts;
 pub mod headless;
 pub mod image_renderer;
+pub mod input;
 pub mod interaction;
 pub mod key_chord;
 pub mod kpi;
@@ -28,6 +30,8 @@ pub mod style;
 pub mod style_context;
 pub mod svg_loader;
 pub mod text;
+pub mod text_edit;
+pub mod text_layout;
 pub mod texture;
 pub mod theme;
 pub mod tree;

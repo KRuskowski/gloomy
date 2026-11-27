@@ -897,6 +897,10 @@ pub fn render_widget(widget: &Widget, ctx: &mut RenderContext) {
       crate::markdown::render_markdown(widget, ctx);
     }
 
+    Widget::VirtualList { .. } => {
+      crate::virtual_list::render_list(widget, ctx);
+    }
+
     Widget::Spacer { .. } => {}
     Widget::NumberInput {
       id,
@@ -2746,6 +2750,38 @@ pub fn hit_test<'a>(
         None
       }
     }
+    Widget::VirtualList { id, bounds, items, state, style, .. } => {
+      let local = point - Vec2::new(bounds.x, bounds.y);
+      if local.x < 0.0
+        || local.y < 0.0
+        || local.x > bounds.width
+        || local.y > bounds.height
+      {
+        return None;
+      }
+      if state.shows_jump() {
+        let (p, s) =
+          crate::virtual_list::jump_pill_rect(bounds, &style.jump_label);
+        if local.x >= p.x
+          && local.y >= p.y
+          && local.x <= p.x + s.x
+          && local.y <= p.y + s.y
+        {
+          return Some(HitTestResult {
+            widget,
+            action: crate::virtual_list::jump_action(id),
+          });
+        }
+      }
+      for i in state.visible_range().rev() {
+        if let Some(item) = items.get(i) {
+          if let Some(hit) = hit_test(item, local, interaction) {
+            return Some(hit);
+          }
+        }
+      }
+      None
+    }
     Widget::Markdown { id: Some(id), bounds, cache, .. } => {
       let local = point - Vec2::new(bounds.x, bounds.y);
       if local.x < 0.0
@@ -3301,6 +3337,13 @@ pub fn find_widget_mut<'a>(
         }
       }
     }
+    Widget::VirtualList { items, .. } => {
+      for item in items.iter_mut() {
+        if let Some(w) = find_widget_mut(item, id) {
+          return Some(w);
+        }
+      }
+    }
     _ => {}
   }
   None
@@ -3389,6 +3432,23 @@ pub fn handle_interactions(
       for child in children {
         if handle_interactions(child, ctx, child_base) {
           changed = true;
+        }
+      }
+    }
+
+    Widget::VirtualList { id, items, state, bounds, .. } => {
+      if ctx.clicked_id.as_deref()
+        == Some(crate::virtual_list::jump_action(id).as_str())
+      {
+        state.jump_to_latest();
+        changed = true;
+      }
+      let base = offset + Vec2::new(bounds.x, bounds.y);
+      for i in state.visible_range() {
+        if let Some(item) = items.get_mut(i) {
+          if handle_interactions(item, ctx, base) {
+            changed = true;
+          }
         }
       }
     }

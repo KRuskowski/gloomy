@@ -1097,6 +1097,13 @@ fn find_mut_recursive<'a>(
         }
       }
     }
+    Widget::VirtualList { items, .. } => {
+      for item in items.iter_mut() {
+        if let Some(found) = find_mut_recursive(item, target_id) {
+          return Some(found);
+        }
+      }
+    }
     _ => {}
   }
   None
@@ -1121,6 +1128,7 @@ fn widget_id(widget: &Widget) -> Option<&str> {
     Widget::Icon { id, .. } => Some(id),
     Widget::Tree { id, .. } => id.as_deref(),
     Widget::Markdown { id, .. } => id.as_deref(),
+    Widget::VirtualList { id, .. } => Some(id),
     _ => None,
   }
 }
@@ -1132,6 +1140,7 @@ fn widget_type_name(widget: &Widget) -> &'static str {
 fn widget_children(widget: &Widget) -> &[Widget] {
   match widget {
     Widget::Container { children, .. } => children,
+    Widget::VirtualList { items, .. } => items,
     Widget::Tab { tabs, selected, .. } => {
       if let Some(tab) = tabs.get(*selected) {
         std::slice::from_ref(tab.content.as_ref())

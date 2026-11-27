@@ -159,6 +159,55 @@ impl GloomyDriver {
     used
   }
 
+  /// The scroll and height-cache state of `VirtualList` `id`.
+  pub fn list_state(
+    &self,
+    id: &str,
+  ) -> Option<&gloomy_core::virtual_list::VirtualListState> {
+    match self.find(id)? {
+      gloomy_core::Widget::VirtualList { state, .. } => Some(state),
+      _ => None,
+    }
+  }
+
+  /// Clicks the "jump to latest" pill of list `id` through hit testing
+  /// and `handle_interactions`, as a windowed app would. Returns
+  /// whether the pill was there to click.
+  pub fn click_jump_to_latest(&mut self, id: &str) -> bool {
+    let Some(b) = self.absolute_bounds(id) else { return false };
+    let label = match self.find(id) {
+      Some(gloomy_core::Widget::VirtualList { style, .. }) => {
+        style.jump_label.clone()
+      }
+      _ => return false,
+    };
+    let (p, s) = gloomy_core::virtual_list::jump_pill_rect(&b, &label);
+    let pos = Vec2::new(b.x + p.x + s.x * 0.5, b.y + p.y + s.y * 0.5);
+    let hit = gloomy_core::hit_test(&self.root, pos, Some(&self.interaction))
+      .map(|h| h.action);
+    let expected = gloomy_core::virtual_list::jump_action(id);
+    if hit.as_deref() != Some(expected.as_str()) {
+      return false;
+    }
+    self.interaction.set_clicked(hit);
+    gloomy_core::ui::handle_interactions(
+      &mut self.root,
+      &self.interaction,
+      Vec2::ZERO,
+    );
+    self.interaction.set_clicked(None);
+    self.relayout();
+    true
+  }
+
+  /// Advances eased scrolling by `dt` seconds (see
+  /// `gloomy_core::virtual_list::tick`) and re-lays out.
+  pub fn tick(&mut self, dt: f32) -> bool {
+    let moving = gloomy_core::tick(&mut self.root, dt);
+    self.relayout();
+    moving
+  }
+
   fn pointer(&mut self, ev: PointerEvent) -> bool {
     let used = handle_pointer_event(&self.root, &mut self.interaction, ev);
     self.relayout();

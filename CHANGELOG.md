@@ -6,6 +6,7 @@ All notable changes to Gloomy are listed here, newest first. Gloomy is in early 
 
 ### Added
 
+- A fast scrolling list for long conversations (`VirtualList`). Only the messages on screen are drawn, so thousands of messages scroll smoothly. While new text arrives the list keeps showing the newest message; when you scroll up to read, it stays where you are and offers a "Jump to latest" button. Messages above that change size no longer make the view jump.
 - Markdown display (`Markdown`). Replies written in Markdown appear formatted: headings, bold and italic, code, links, bullet, numbered and checkbox lists, quotes, tables and code blocks. Code blocks can be colored by a syntax highlighter supplied by the application. When a reply arrives piece by piece, only the newest part is processed again, so long replies stay fast.
 - A multi-line text box (`TextArea`) for writing messages. It wraps long lines, grows as you type up to a set number of lines and then scrolls, shows a placeholder while empty, and sends the message on Enter (Shift+Enter starts a new line; Ctrl+Enter or Shift+Enter can be chosen instead). It supports selecting with keyboard and mouse (double-click selects a word, triple-click a line), copy, cut and paste, undo and redo, word-by-word movement, and input methods for languages such as Chinese and Japanese.
 - Single-line text fields (`TextInput`) now have a movable cursor, text selection, undo and redo, copy and paste, and report Enter as "submitted".

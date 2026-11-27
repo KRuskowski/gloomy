@@ -658,6 +658,48 @@ pub enum Widget {
     cache: crate::markdown::MarkdownCache,
   },
 
+  /// Vertical list of widgets that only lays out and draws the visible
+  /// ones, with cached item heights, optional sticking to the bottom
+  /// and a "jump to latest" pill. For chat transcripts and logs. See
+  /// `virtual_list`.
+  VirtualList {
+    id: String,
+    /// The items, top to bottom. Mutate in place between frames.
+    #[serde(default)]
+    items: Vec<Widget>,
+    /// Gap between items.
+    #[serde(default = "default_list_spacing")]
+    spacing: f32,
+    /// Padding around the items.
+    #[serde(default)]
+    padding: f32,
+    /// Follow the end of the list while it grows, until the user
+    /// scrolls up.
+    #[serde(default = "default_true")]
+    stick_to_bottom: bool,
+    #[serde(default)]
+    style: crate::virtual_list::VirtualListStyle,
+    #[serde(default)]
+    bounds: WidgetBounds,
+    #[serde(default)]
+    width: Option<f32>,
+    #[serde(default)]
+    height: Option<f32>,
+    #[serde(default)]
+    flex: f32,
+    #[serde(default)]
+    grid_col: Option<usize>,
+    #[serde(default)]
+    grid_row: Option<usize>,
+    #[serde(default = "default_span_one")]
+    col_span: usize,
+    #[serde(default = "default_span_one")]
+    row_span: usize,
+    /// Scroll position and height cache.
+    #[serde(skip)]
+    state: crate::virtual_list::VirtualListState,
+  },
+
   /// Numeric input with optional spinner buttons.
   NumberInput {
     id: String,
@@ -1025,6 +1067,11 @@ impl Widget {
         child.mark_dirty();
       }
     }
+    if let Widget::VirtualList { items, .. } = self {
+      for item in items {
+        item.mark_dirty();
+      }
+    }
     // For other widgets (leaves), there is no cache to clear,
     // but if we add caching to leaf nodes later, we'd clear it here.
   }
@@ -1074,6 +1121,28 @@ impl Widget {
     }
   }
 
+  /// Creates a virtual list with default settings (8 px spacing,
+  /// sticking to the bottom).
+  pub fn virtual_list(id: impl Into<String>, items: Vec<Widget>) -> Self {
+    Widget::VirtualList {
+      id: id.into(),
+      items,
+      spacing: default_list_spacing(),
+      padding: 0.0,
+      stick_to_bottom: true,
+      style: crate::virtual_list::VirtualListStyle::default(),
+      bounds: WidgetBounds::default(),
+      width: None,
+      height: None,
+      flex: 0.0,
+      grid_col: None,
+      grid_row: None,
+      col_span: 1,
+      row_span: 1,
+      state: Default::default(),
+    }
+  }
+
   /// Creates a new label widget.
   pub fn label(text: impl Into<String>) -> Self {
     Widget::Label {
@@ -1102,6 +1171,7 @@ impl Widget {
       Widget::TextInput { bounds, .. } => *bounds,
       Widget::TextArea { bounds, .. } => *bounds,
       Widget::Markdown { bounds, .. } => *bounds,
+      Widget::VirtualList { bounds, .. } => *bounds,
       Widget::NumberInput { bounds, .. } => *bounds,
       Widget::Autocomplete { bounds, .. } => *bounds,
       Widget::DatePicker { bounds, .. } => *bounds,
@@ -1143,6 +1213,7 @@ impl Widget {
       | Widget::Dropdown { id, .. }
       | Widget::TextInput { id, .. }
       | Widget::TextArea { id, .. }
+      | Widget::VirtualList { id, .. }
       | Widget::NumberInput { id, .. }
       | Widget::Autocomplete { id, .. }
       | Widget::DatePicker { id, .. }
@@ -1180,6 +1251,7 @@ impl Widget {
       Widget::TextInput { .. } => "TextInput",
       Widget::TextArea { .. } => "TextArea",
       Widget::Markdown { .. } => "Markdown",
+      Widget::VirtualList { .. } => "VirtualList",
       Widget::NumberInput { .. } => "NumberInput",
       Widget::Autocomplete { .. } => "Autocomplete",
       Widget::DatePicker { .. } => "DatePicker",
@@ -1524,6 +1596,9 @@ fn default_true() -> bool {
 }
 fn default_max_lines() -> usize {
   8
+}
+fn default_list_spacing() -> f32 {
+  8.0
 }
 fn default_spinner_color() -> Color {
   (0.5, 0.5, 0.55, 1.0)

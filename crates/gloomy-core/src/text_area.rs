@@ -361,6 +361,14 @@ pub(crate) fn walk_with_origin<'a>(
         walk_with_origin(&tab.content, origin, interaction, f);
       }
     }
+    Widget::VirtualList { bounds, items, state, .. } => {
+      let list_origin = origin + Vec2::new(bounds.x, bounds.y);
+      for i in state.visible_range() {
+        if let Some(item) = items.get(i) {
+          walk_with_origin(item, list_origin, interaction, f);
+        }
+      }
+    }
     _ => {}
   }
 }
@@ -453,6 +461,9 @@ fn find_field_mut<'a>(
     }
     Widget::Tab { tabs, selected, .. } => {
       tabs.get_mut(*selected).and_then(|t| find_field_mut(&mut t.content, id))
+    }
+    Widget::VirtualList { items, .. } => {
+      items.iter_mut().find_map(|c| find_field_mut(c, id))
     }
     _ => None,
   }
@@ -716,6 +727,7 @@ pub fn scroll_at(
 ) -> bool {
   enum Target {
     Area(String),
+    List(String),
     Container(String),
   }
   let mut target = None;
@@ -732,6 +744,9 @@ pub fn scroll_at(
     }
     match w {
       Widget::TextArea { id, .. } => target = Some(Target::Area(id.clone())),
+      Widget::VirtualList { id, .. } => {
+        target = Some(Target::List(id.clone()))
+      }
       Widget::Container { id: Some(id), scrollable: true, .. } => {
         target = Some(Target::Container(id.clone()))
       }
@@ -756,6 +771,9 @@ pub fn scroll_at(
       let old = state.scroll_y;
       state.scroll_y = (state.scroll_y + delta.y).clamp(0.0, max);
       state.scroll_y != old
+    }
+    Some(Target::List(id)) => {
+      crate::virtual_list::scroll_list(root, &id, delta.y)
     }
     Some(Target::Container(id)) => {
       interaction.handle_scroll(&id, -delta);

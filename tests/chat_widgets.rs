@@ -320,3 +320,188 @@ fn markdown_parses_from_ron() {
     matches!(w, Widget::Markdown { ref source, .. } if source == "**Hi** there")
   );
 }
+
+/// A chat message: a muted header line and a Markdown body in a box.
+fn message(i: usize, author: &str, body: &str, theme: &Theme) -> Widget {
+  let c = &theme.colors;
+  let mut header = Widget::label(format!("{author}  ·  message {i}"));
+  if let Widget::Label { size, color, .. } = &mut header {
+    *size = 12.0;
+    *color = c.text_secondary;
+  }
+  let mut md = Widget::markdown(body);
+  if let Widget::Markdown { style, highlighter, .. } = &mut md {
+    *style = gloomy_core::MarkdownStyle::from_theme(theme);
+    *highlighter = gloomy_core::Highlighter::new(MiniRust);
+  }
+  let mut bubble = Widget::container();
+  if let Widget::Container { children, layout, padding, style, id, .. } =
+    &mut bubble
+  {
+    *id = Some(format!("msg-{i}"));
+    *layout = Layout {
+      direction: Direction::Column,
+      spacing: 8.0,
+      align_items: Align::Stretch,
+      ..Layout::default()
+    };
+    *padding = 14.0;
+    *style = if author == "you" {
+      BoxStyle::fill(c.surface).with_radius(10.0)
+    } else {
+      BoxStyle::fill(c.background)
+        .with_radius(10.0)
+        .with_border(c.divider, 1.0)
+    };
+    *children = vec![header, md];
+  }
+  bubble
+}
+
+fn transcript(n: usize, theme: &Theme) -> Widget {
+  let items = (0..n)
+    .map(|i| {
+      if i % 2 == 0 {
+        message(i, "you", &format!("Question number **{i}**?"), theme)
+      } else {
+        message(
+          i,
+          "assistant",
+          &format!(
+            "Answer {i}. Here is a longer paragraph that wraps over a \
+             couple of lines so items have different heights.\n\n- one\n- two"
+          ),
+          theme,
+        )
+      }
+    })
+    .collect();
+  let mut list = Widget::virtual_list("log", items);
+  if let Widget::VirtualList { flex, padding, style, .. } = &mut list {
+    *flex = 1.0;
+    *padding = 4.0;
+    *style = gloomy_core::VirtualListStyle::from_theme(theme);
+  }
+  list
+}
+
+fn list_driver(n: usize) -> GloomyDriver {
+  let theme = Theme::psychotropic();
+  let root = column(vec![transcript(n, &theme)], theme.colors.background);
+  GloomyDriver::new(root, 600.0, 500.0)
+}
+
+fn list_items(d: &mut GloomyDriver) -> &mut Vec<Widget> {
+  match d.find_mut("log") {
+    Some(Widget::VirtualList { items, .. }) => items,
+    _ => panic!("no list"),
+  }
+}
+
+#[test]
+fn transcript_virtualizes_and_starts_at_bottom() {
+  let mut d = list_driver(2000);
+  let s = d.list_state("log").unwrap();
+  assert!(s.at_bottom());
+  assert!(s.stuck);
+  let range = s.visible_range();
+  assert_eq!(range.end, 2000);
+  assert!(range.len() < 10, "visible {range:?}");
+  // Items far above were never placed.
+  assert_eq!(d.find_bounds("msg-0").unwrap().width, 0.0);
+  assert!(d.find_bounds("msg-1999").unwrap().width > 500.0);
+}
+
+#[test]
+fn wheel_up_detaches_and_streaming_does_not_move_view() {
+  let mut d = list_driver(200);
+  let b = d.absolute_bounds("log").unwrap();
+  let center = gloomy_core::Vec2::new(b.x + 100.0, b.y + 100.0);
+  assert!(d.scroll_at(center, -600.0));
+  let s = d.list_state("log").unwrap();
+  assert!(!s.stuck && s.shows_jump());
+  let before = s.scroll_y;
+  let first = s.visible_range().start;
+  // A reply streams into the last item while we read older ones.
+  let theme = Theme::psychotropic();
+  for k in 1..5 {
+    let text = "streamed words ".repeat(40 * k);
+    *list_items(&mut d).last_mut().unwrap() =
+      message(199, "assistant", &text, &theme);
+    d.relayout();
+  }
+  let s = d.list_state("log").unwrap();
+  assert_eq!(s.scroll_y, before);
+  assert_eq!(s.visible_range().start, first);
+  // New messages are counted for the pill.
+  list_items(&mut d).push(message(200, "you", "new", &theme));
+  d.relayout();
+  assert_eq!(d.list_state("log").unwrap().unseen_items(), 1);
+  // Jump to latest re-attaches.
+  assert!(d.click_jump_to_latest("log"));
+  let s = d.list_state("log").unwrap();
+  assert!(s.stuck && s.at_bottom());
+  assert!(!d.click_jump_to_latest("log"), "pill hides at the bottom");
+}
+
+#[test]
+fn stuck_list_follows_streaming_reply() {
+  let mut d = list_driver(50);
+  let theme = Theme::psychotropic();
+  for k in 1..6 {
+    let text =
+      format!("{}\n\n```rust\nfn f() {{}}\n```", "word ".repeat(60 * k));
+    *list_items(&mut d).last_mut().unwrap() =
+      message(49, "assistant", &text, &theme);
+    d.relayout();
+    let s = d.list_state("log").unwrap();
+    assert!(s.at_bottom(), "step {k}: {} / {}", s.scroll_y, s.max_scroll());
+  }
+}
+
+#[test]
+fn item_growth_above_view_keeps_reading_position() {
+  let mut d = list_driver(100);
+  let b = d.absolute_bounds("log").unwrap();
+  d.scroll_at(gloomy_core::Vec2::new(b.x + 50.0, b.y + 50.0), -3000.0);
+  let s = d.list_state("log").unwrap();
+  let first = s.visible_range().start;
+  let top_before = d.absolute_bounds(&format!("msg-{first}")).unwrap().y;
+  // Grow an item far above the viewport and tell the list.
+  let theme = Theme::psychotropic();
+  list_items(&mut d)[2] = message(2, "you", &"long ".repeat(400), &theme);
+  if let Some(Widget::VirtualList { state, .. }) = d.find_mut("log") {
+    state.invalidate(2);
+  }
+  d.relayout();
+  let s = d.list_state("log").unwrap();
+  assert_eq!(s.visible_range().start, first);
+  let top_after = d.absolute_bounds(&format!("msg-{first}")).unwrap().y;
+  assert!((top_after - top_before).abs() < 0.5, "{top_before} -> {top_after}");
+}
+
+#[test]
+fn smooth_scrolling_eases_once_ticking() {
+  let mut d = list_driver(100);
+  d.tick(0.016);
+  let start = d.list_state("log").unwrap().scroll_y;
+  let b = d.absolute_bounds("log").unwrap();
+  d.scroll_at(gloomy_core::Vec2::new(b.x + 50.0, b.y + 50.0), -400.0);
+  assert_eq!(d.list_state("log").unwrap().scroll_y, start);
+  assert!(d.tick(0.016));
+  let mid = d.list_state("log").unwrap().scroll_y;
+  assert!(mid < start && mid > start - 400.0);
+  while d.tick(0.016) {}
+  assert!(
+    (d.list_state("log").unwrap().scroll_y - (start - 400.0)).abs() < 0.01
+  );
+}
+
+#[test]
+fn transcript_snapshot() {
+  let mut d = list_driver(40);
+  // Scroll up a little so the "jump to latest" pill shows.
+  let b = d.absolute_bounds("log").unwrap();
+  d.scroll_at(gloomy_core::Vec2::new(b.x + 50.0, b.y + 50.0), -180.0);
+  snapshot(&mut d, "transcript");
+}

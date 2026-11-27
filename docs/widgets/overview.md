@@ -17,6 +17,7 @@ Gloomy provides a comprehensive set of widgets for building data-driven UIs.
 - **[DataGrid](datagrid.md)**: High-performance table for tabular data with sorting, resizing, and virtual scrolling.
 - **[Tree](tree.md)**: Hierarchical data display with expandable nodes.
 - **ListView**: Simple list of items.
+- **[VirtualList](virtual_list.md)**: Scrolling column of arbitrary widgets that only lays out and draws what is visible, with stick-to-bottom for chat transcripts.
 - **KpiCard**: Specialized card for analytics dashboards showing key performance indicators and trends.
 - **Image**: Display images from file paths.
 - **Icon**: Display vector icons (if supported/loaded).

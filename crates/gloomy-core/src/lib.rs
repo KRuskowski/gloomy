@@ -40,6 +40,7 @@ pub mod theme;
 pub mod tree;
 pub mod ui;
 pub mod validation;
+pub mod virtual_list;
 pub mod widget;
 pub mod widget_state;
 
@@ -76,4 +77,5 @@ pub use text_area::{
 };
 pub use theme::{srgb_hex, ColorPalette, PsychotropicPalette, Theme};
 pub use ui::{hit_test, load_ui, parse_ui, render_ui, RenderContext};
+pub use virtual_list::{tick, VirtualListState, VirtualListStyle};
 pub use widget::{Widget, WidgetBounds};

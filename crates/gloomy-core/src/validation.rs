@@ -89,7 +89,7 @@ impl ValidationRule {
       }
       ValidationRule::Email => {
         // Simple email regex
-        if let Ok(re) = Regex::new(r"^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$") {
+        if let Ok(re) = Regex::new(r"^[\w.+-]+@([\w-]+\.)+[\w-]{2,}$") {
           if re.is_match(value) {
             Ok(())
           } else {
@@ -99,6 +99,24 @@ impl ValidationRule {
           Err("Regex error".to_string())
         }
       }
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn email_rule_accepts_addresses_and_rejects_junk() {
+    let rule = ValidationRule::Email;
+    for ok in ["a@b.de", "first.last+tag@mail.example.museum", "x_y-z@a-b.io"] {
+      assert_eq!(rule.validate(ok), Ok(()), "{ok}");
+    }
+    // Empty values pass every rule but Required.
+    assert_eq!(rule.validate(""), Ok(()));
+    for bad in ["plain", "a@b", "@b.de", "a b@c.de"] {
+      assert!(rule.validate(bad).is_err(), "{bad}");
     }
   }
 }

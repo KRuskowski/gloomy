@@ -802,7 +802,7 @@ fn catalog_entries() -> Vec<(&'static str, Widget)> {
       "number_input_decimal",
       Widget::NumberInput {
         id: "nid".to_string(),
-        value: 3.14159,
+        value: std::f64::consts::PI,
         min: Some(0.0),
         max: Some(100.0),
         step: 0.01,

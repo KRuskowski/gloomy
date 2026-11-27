@@ -44,6 +44,10 @@ pub struct InteractionState {
   /// Changes and submits of text fields since the last
   /// [`drain_text_events`](Self::drain_text_events).
   pub text_events: Vec<crate::text_area::TextEvent>,
+  /// Text selections in read-only rich text (`Markdown` widgets), by
+  /// widget id.
+  pub text_selections:
+    std::collections::HashMap<String, crate::markdown::DocSelection>,
 }
 
 impl InteractionState {

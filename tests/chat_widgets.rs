@@ -631,3 +631,71 @@ fn tab_bar_parses_from_ron() {
     other => panic!("{other:?}"),
   }
 }
+
+fn selectable_markdown(src: &str) -> GloomyDriver {
+  let theme = Theme::psychotropic();
+  let mut md = Widget::markdown(src);
+  if let Widget::Markdown { id, style, .. } = &mut md {
+    *id = Some("reply".into());
+    *style = gloomy_core::MarkdownStyle::from_theme(&theme);
+  }
+  GloomyDriver::new(column(vec![md], theme.colors.background), 600.0, 400.0)
+}
+
+#[test]
+fn markdown_drag_select_and_copy() {
+  let mut d =
+    selectable_markdown("First paragraph here.\n\nSecond **bold** one.");
+  let b = d.absolute_bounds("reply").unwrap();
+  let face = gloomy_core::fonts::FontFace::Sans;
+  let x0 = b.x + gloomy_core::fonts::measure(face, 14.0, "First ") + 1.0;
+  let y0 = b.y + 8.0;
+  // Drag from "paragraph" into the second paragraph, after "Second".
+  let p2 = d.find("reply").and_then(|w| match w {
+    Widget::Markdown { cache, .. } => {
+      let doc = cache.0.borrow();
+      Some(
+        doc.selection_rects(
+          gloomy_core::markdown::DocPos { item: 1, offset: 0 },
+          gloomy_core::markdown::DocPos { item: 1, offset: 1 },
+        )[0],
+      )
+    }
+    _ => None,
+  });
+  let r = p2.unwrap();
+  let x1 = b.x + gloomy_core::fonts::measure(face, 14.0, "Second") + 0.5;
+  let y1 = b.y + r.y + r.height * 0.5;
+  d.drag(gloomy_core::Vec2::new(x0, y0), gloomy_core::Vec2::new(x1, y1));
+  assert_eq!(d.interaction.focused_id.as_deref(), Some("reply"));
+  d.press_chord("ctrl+c");
+  assert_eq!(d.clipboard.text.as_deref(), Some("paragraph here.\n\nSecond"));
+  // Double-click selects a word.
+  d.multi_click_at(gloomy_core::Vec2::new(x0 + 5.0, y0), 2);
+  d.press_chord("ctrl+c");
+  assert_eq!(d.clipboard.text.as_deref(), Some("paragraph"));
+  // Ctrl+A selects the whole reply.
+  d.press_chord("ctrl+a");
+  d.press_chord("ctrl+c");
+  assert_eq!(
+    d.clipboard.text.as_deref(),
+    Some("First paragraph here.\n\nSecond bold one.")
+  );
+  // Clicking elsewhere clears the selection.
+  d.click_at(gloomy_core::Vec2::new(590.0, 390.0));
+  assert!(d.interaction.text_selections.is_empty());
+}
+
+#[test]
+fn markdown_selection_snapshot() {
+  let mut d = selectable_markdown(
+    "Select **across** paragraphs, list items and code:\n\n- one\n- two\n\n\
+     ```\nlet copied = true;\n```",
+  );
+  let b = d.absolute_bounds("reply").unwrap();
+  d.drag(
+    gloomy_core::Vec2::new(b.x + 50.0, b.y + 8.0),
+    gloomy_core::Vec2::new(b.x + 100.0, b.y + 108.0),
+  );
+  snapshot(&mut d, "markdown_selection");
+}

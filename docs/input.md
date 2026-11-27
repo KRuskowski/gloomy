@@ -13,7 +13,7 @@ Convert from winit with `InputEvent::from_winit(&key_event, modifiers_state)` an
 ## Routing
 
 - `text_area::handle_input_event(&mut ui, &mut interaction, &event, &mut clipboard)` sends an event to the focused `TextArea` or `TextInput`. It returns `false` for events the field does not use (Tab, Escape, unknown shortcuts), so the application can handle them.
-- `text_area::handle_pointer_event(&ui, &mut interaction, PointerEvent::{Down, Move, Up})` handles clicks, multi-clicks and drag selection in text fields; pressing on a field focuses it.
+- `text_area::handle_pointer_event(&ui, &mut interaction, PointerEvent::{Down, Move, Up})` handles clicks, multi-clicks and drag selection in text fields and in `Markdown` widgets that have an id; pressing on one focuses it.
 - `text_area::scroll_at(&mut ui, &mut interaction, pos, delta)` scrolls the innermost text area, `VirtualList` or scrollable container under the pointer.
 
 Text fields report changes and submits as `TextEvent`s; read them with `interaction.drain_text_events()`.

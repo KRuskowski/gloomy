@@ -91,6 +91,8 @@ pub struct MarkdownStyle {
   pub quote_indent: f32,
   /// Corner radius of code blocks.
   pub radius: f32,
+  /// Background of selected text.
+  pub selection: Color,
 }
 
 impl Default for MarkdownStyle {
@@ -132,6 +134,7 @@ impl MarkdownStyle {
       list_indent: 22.0,
       quote_indent: 16.0,
       radius: 6.0,
+      selection: crate::theme::mix(c.active, c.primary, 0.22),
     }
   }
 
@@ -1452,6 +1455,142 @@ impl MarkdownDocument {
     }
   }
 
+  /// Every text item in reading order, with its origin relative to the
+  /// document: paragraphs, headings, list items, quote text, code lines
+  /// and table cells.
+  fn text_items(&self) -> Vec<(Vec2, &TextLayout, &[TextSpan], usize)> {
+    let spacing = self.style.as_ref().map(|s| s.block_spacing).unwrap_or(0.0);
+    let mut out = Vec::new();
+    let mut y = 0.0;
+    for (bi, b) in self.blocks.iter().enumerate() {
+      let Some((_, l)) = &b.layout else { continue };
+      for item in &l.items {
+        if let DocItem::Text { origin, layout, spans } = item {
+          out.push((
+            *origin + Vec2::new(0.0, y),
+            layout,
+            spans.as_slice(),
+            bi,
+          ));
+        }
+      }
+      y += l.height + spacing;
+    }
+    out
+  }
+
+  /// The text position nearest to `point` (relative to the document
+  /// origin), for selecting with the pointer.
+  pub fn position_at(&self, point: Vec2) -> Option<DocPos> {
+    let items = self.text_items();
+    let mut best: Option<(f32, usize)> = None;
+    for (i, (origin, layout, _, _)) in items.iter().enumerate() {
+      let w = layout.width.max(1.0);
+      let dx = if point.x < origin.x {
+        origin.x - point.x
+      } else if point.x > origin.x + w {
+        point.x - origin.x - w
+      } else {
+        0.0
+      };
+      let dy = if point.y < origin.y {
+        origin.y - point.y
+      } else if point.y > origin.y + layout.height {
+        point.y - origin.y - layout.height
+      } else {
+        0.0
+      };
+      // Vertical distance matters more: a point beside a line belongs to
+      // that line.
+      let d = dy * 4.0 + dx;
+      if best.map(|(bd, _)| d < bd).unwrap_or(true) {
+        best = Some((d, i));
+      }
+    }
+    let (_, i) = best?;
+    let (origin, layout, spans, _) = items[i];
+    let runs = runs_of(spans, 14.0);
+    let local = point - origin;
+    Some(DocPos { item: i, offset: layout.offset_at(&runs, local.x, local.y) })
+  }
+
+  /// The position after the last character of the document.
+  pub fn end_position(&self) -> DocPos {
+    let items = self.text_items();
+    match items.last() {
+      Some((_, layout, _, _)) => {
+        DocPos { item: items.len() - 1, offset: layout.len }
+      }
+      None => DocPos::default(),
+    }
+  }
+
+  /// The word at `pos`, as a selection.
+  pub fn word_at(&self, pos: DocPos) -> (DocPos, DocPos) {
+    let items = self.text_items();
+    let Some((_, _, spans, _)) = items.get(pos.item) else {
+      return (pos, pos);
+    };
+    let text: String = spans.iter().map(|s| s.text.as_str()).collect();
+    let (a, b) = crate::text_edit::word_range(&text, pos.offset);
+    (
+      DocPos { item: pos.item, offset: a },
+      DocPos { item: pos.item, offset: b },
+    )
+  }
+
+  /// Rectangles (relative to the document origin) covering the text
+  /// between `a` and `b`.
+  pub fn selection_rects(
+    &self,
+    a: DocPos,
+    b: DocPos,
+  ) -> Vec<crate::text_layout::LayoutRect> {
+    let (a, b) = if a <= b { (a, b) } else { (b, a) };
+    let mut out = Vec::new();
+    for (i, (origin, layout, spans, _)) in
+      self.text_items().into_iter().enumerate()
+    {
+      if i < a.item || i > b.item {
+        continue;
+      }
+      let start = if i == a.item { a.offset } else { 0 };
+      let end = if i == b.item { b.offset } else { layout.len };
+      let runs = runs_of(spans, 14.0);
+      for mut r in layout.selection_rects(&runs, start, end) {
+        r.x += origin.x;
+        r.y += origin.y;
+        out.push(r);
+      }
+    }
+    out
+  }
+
+  /// The plain text between `a` and `b`. Items of the same block are
+  /// joined with a newline, blocks with a blank line.
+  pub fn text_between(&self, a: DocPos, b: DocPos) -> String {
+    let (a, b) = if a <= b { (a, b) } else { (b, a) };
+    let mut out = String::new();
+    let mut last_block = None;
+    for (i, (_, layout, spans, block)) in
+      self.text_items().into_iter().enumerate()
+    {
+      if i < a.item || i > b.item {
+        continue;
+      }
+      let text: String = spans.iter().map(|s| s.text.as_str()).collect();
+      let start = if i == a.item { a.offset } else { 0 };
+      let end = if i == b.item { b.offset } else { layout.len };
+      if let Some(lb) = last_block {
+        out.push_str(if lb == block { "\n" } else { "\n\n" });
+      }
+      out
+        .push_str(text.get(start.min(end)..end.min(text.len())).unwrap_or(""));
+      last_block = Some(block);
+    }
+    out
+  }
+
   /// The link URL at `point` (relative to the document origin), if any.
   pub fn link_at(&self, point: Vec2) -> Option<&str> {
     let spacing = self.style.as_ref().map(|s| s.block_spacing).unwrap_or(0.0);
@@ -1495,6 +1634,31 @@ impl MarkdownDocument {
       .map(|b| b.block.plain_text())
       .collect::<Vec<_>>()
       .join("\n\n")
+  }
+}
+
+/// A position in a document's text: a text item (in reading order) and
+/// a byte offset into it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub struct DocPos {
+  pub item: usize,
+  pub offset: usize,
+}
+
+/// Selection state of a Markdown widget, kept in
+/// `InteractionState::text_selections` by widget id.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct DocSelection {
+  pub anchor: DocPos,
+  pub cursor: DocPos,
+  /// The pointer is held down.
+  pub dragging: bool,
+}
+
+impl DocSelection {
+  /// Whether anything is selected.
+  pub fn is_empty(&self) -> bool {
+    self.anchor == self.cursor
   }
 }
 
@@ -1554,7 +1718,27 @@ pub(crate) fn render_markdown(
     }
     None => (f32::NEG_INFINITY, f32::INFINITY),
   };
-  cache.0.borrow().draw(ctx, pos, visible);
+  let id = widget.id();
+  let selection = id
+    .and_then(|id| ctx.interaction.and_then(|i| i.text_selections.get(id)))
+    .copied();
+  let doc = cache.0.borrow();
+  doc.draw(ctx, pos, visible);
+  // Shapes are drawn before all text, so the selection goes over code
+  // block backgrounds and still under the glyphs.
+  if let Some(sel) = selection.filter(|s| !s.is_empty()) {
+    for r in doc.selection_rects(sel.anchor, sel.cursor) {
+      paint::fill_rect(
+        ctx,
+        pos.x + r.x,
+        pos.y + r.y,
+        r.width,
+        r.height,
+        style.selection,
+        2.0,
+      );
+    }
+  }
 }
 
 #[cfg(test)]

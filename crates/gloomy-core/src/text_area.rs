@@ -521,6 +521,9 @@ pub fn handle_input_event(
   clipboard: &mut dyn Clipboard,
 ) -> bool {
   let Some(id) = interaction.focused_id.clone() else { return false };
+  if interaction.text_selections.contains_key(&id) {
+    return markdown_key(root, interaction, event, clipboard);
+  }
   let Some(widget) = find_field_mut(root, &id) else { return false };
   let Some(info) = field_info(widget) else { return false };
   let value = field_value_mut(widget).expect("field has a value");
@@ -600,8 +603,9 @@ pub fn handle_pointer_event(
   match event {
     PointerEvent::Down { pos, mods, time_ms } => {
       let Some((id, origin)) = field_at(root, interaction, pos) else {
-        return false;
+        return markdown_pointer(root, interaction, event);
       };
+      interaction.text_selections.clear();
       let Some(widget) = find_field(root, &id) else { return false };
       let Some(info) = field_info(widget) else { return false };
       let value = field_value(widget);
@@ -642,7 +646,7 @@ pub fn handle_pointer_event(
         .find(|(_, s)| s.dragging)
         .map(|(k, _)| k.clone())
       else {
-        return false;
+        return markdown_pointer(root, interaction, event);
       };
       let Some((origin, _)) = field_rect(root, interaction, &id) else {
         return false;
@@ -657,7 +661,7 @@ pub fn handle_pointer_event(
       true
     }
     PointerEvent::Up { .. } => {
-      let mut any = false;
+      let mut any = markdown_pointer(root, interaction, event);
       for s in interaction.text_edits.values_mut() {
         any |= s.dragging;
         s.dragging = false;
@@ -712,6 +716,159 @@ fn offset_at_point(
     pos - origin - Vec2::new(info.padding - state.scroll_x, top)
   };
   layout.offset_at(&runs, local.x, local.y)
+}
+
+// ── Read-only rich text selection ────────────────────────────────────
+
+/// The `Markdown` widget with an id under `pos`, and `pos` relative to
+/// it.
+fn markdown_at<'a>(
+  root: &'a Widget,
+  interaction: &InteractionState,
+  pos: Vec2,
+) -> Option<(&'a Widget, String, Vec2)> {
+  let mut out = None;
+  walk_with_origin(root, Vec2::ZERO, interaction, &mut |w, origin| {
+    if let Widget::Markdown { id: Some(id), bounds, .. } = w {
+      let p = origin + Vec2::new(bounds.x, bounds.y);
+      if pos.x >= p.x
+        && pos.y >= p.y
+        && pos.x <= p.x + bounds.width
+        && pos.y <= p.y + bounds.height
+      {
+        out = Some((w, id.clone(), pos - p));
+      }
+    }
+    true
+  });
+  out
+}
+
+fn find_by_id<'a>(
+  root: &'a Widget,
+  interaction: &InteractionState,
+  id: &str,
+) -> Option<(&'a Widget, Vec2)> {
+  let mut out = None;
+  walk_with_origin(root, Vec2::ZERO, interaction, &mut |w, origin| {
+    if out.is_none() && w.id() == Some(id) {
+      let b = w.bounds();
+      out = Some((w, origin + Vec2::new(b.x, b.y)));
+    }
+    out.is_none()
+  });
+  out
+}
+
+fn markdown_pointer(
+  root: &Widget,
+  interaction: &mut InteractionState,
+  event: PointerEvent,
+) -> bool {
+  use crate::markdown::DocSelection;
+  match event {
+    PointerEvent::Down { pos, mods, time_ms } => {
+      let Some((w, id, local)) = markdown_at(root, interaction, pos) else {
+        interaction.text_selections.clear();
+        return false;
+      };
+      let Widget::Markdown { cache, .. } = w else { return false };
+      let doc = cache.0.borrow();
+      let Some(p) = doc.position_at(local) else { return false };
+      let double = interaction.check_double_click(&id, time_ms);
+      interaction.text_selections.retain(|k, _| *k == id);
+      interaction.focused_id = Some(id.clone());
+      let sel = interaction.text_selections.entry(id).or_default();
+      if double {
+        let (a, b) = doc.word_at(p);
+        *sel = DocSelection { anchor: a, cursor: b, dragging: false };
+      } else if mods.shift {
+        sel.cursor = p;
+        sel.dragging = true;
+      } else {
+        *sel = DocSelection { anchor: p, cursor: p, dragging: true };
+      }
+      true
+    }
+    PointerEvent::Move { pos } => {
+      let Some(id) = interaction
+        .text_selections
+        .iter()
+        .find(|(_, s)| s.dragging)
+        .map(|(k, _)| k.clone())
+      else {
+        return false;
+      };
+      let Some((Widget::Markdown { cache, .. }, origin)) =
+        find_by_id(root, interaction, &id)
+      else {
+        return false;
+      };
+      let Some(p) = cache.0.borrow().position_at(pos - origin) else {
+        return false;
+      };
+      if let Some(sel) = interaction.text_selections.get_mut(&id) {
+        sel.cursor = p;
+      }
+      true
+    }
+    PointerEvent::Up { .. } => {
+      let mut any = false;
+      for s in interaction.text_selections.values_mut() {
+        any |= s.dragging;
+        s.dragging = false;
+      }
+      any
+    }
+  }
+}
+
+/// Copy, select-all and Escape for a focused `Markdown` widget.
+fn markdown_key(
+  root: &Widget,
+  interaction: &mut InteractionState,
+  event: &InputEvent,
+  clipboard: &mut dyn Clipboard,
+) -> bool {
+  use crate::markdown::{DocPos, DocSelection};
+  let Some(id) = interaction.focused_id.clone() else { return false };
+  let Some((Widget::Markdown { cache, .. }, _)) =
+    find_by_id(root, interaction, &id)
+  else {
+    return false;
+  };
+  let InputEvent::Key { key, mods, .. } = event else { return false };
+  let doc = cache.0.borrow();
+  match key {
+    Key::Character(c) if mods.command() && c == "c" => {
+      if let Some(sel) = interaction.text_selections.get(&id) {
+        if !sel.is_empty() {
+          clipboard.set_text(&doc.text_between(sel.anchor, sel.cursor));
+        }
+      }
+      true
+    }
+    Key::Insert if mods.ctrl => {
+      if let Some(sel) = interaction.text_selections.get(&id) {
+        clipboard.set_text(&doc.text_between(sel.anchor, sel.cursor));
+      }
+      true
+    }
+    Key::Character(c) if mods.command() && c == "a" => {
+      let end = doc.end_position();
+      interaction.text_selections.insert(
+        id,
+        DocSelection {
+          anchor: DocPos::default(),
+          cursor: end,
+          dragging: false,
+        },
+      );
+      true
+    }
+    Key::Escape => interaction.text_selections.remove(&id).is_some(),
+    _ => false,
+  }
 }
 
 /// Scrolls whatever is under `pos`: a text area with overflowing text, a

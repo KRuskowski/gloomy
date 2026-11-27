@@ -53,7 +53,11 @@ The spans' font size and monospace flag are filled in when left unset, so a high
 
 Give the widget an `id` and `hit_test` reports a link under the pointer as the action `"{id}:link:{url}"`; `markdown::parse_link_action` splits it. Opening the URL is up to the application.
 
-The widget does not support drag-selecting text yet. For a "copy message" button, copy the Markdown `source` itself, or plain text from `MarkdownDocument::plain_text()` / `Block::plain_text()`.
+A Markdown widget with an `id` is selectable like a read-only text field: dragging selects across paragraphs, list items, table cells and code lines, Shift+click extends, a double-click selects a word, and with the widget focused (clicking it focuses it) Ctrl+C copies the selection as plain text, Ctrl+A selects everything and Escape clears the selection. This goes through the same `handle_pointer_event` and `handle_input_event` calls as text fields; the selection lives in `InteractionState::text_selections` and is drawn in `MarkdownStyle::selection`. Copied text joins lines of one block with a newline and blocks with a blank line.
+
+![Selected Markdown](../../tests/snapshots/markdown_selection.png)
+
+For a "copy message" button, copy the Markdown `source` itself, or plain text from `MarkdownDocument::plain_text()` / `Block::plain_text()`.
 
 ## Lower-level API
 

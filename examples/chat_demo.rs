@@ -399,7 +399,9 @@ impl Chat {
       *font = Some("bold".into());
     }
     let mut body = Widget::markdown(&m.text);
-    if let Widget::Markdown { style, highlighter: h, .. } = &mut body {
+    if let Widget::Markdown { style, highlighter: h, id, .. } = &mut body {
+      // An id makes the text selectable and links clickable.
+      *id = Some(format!("msg-{i}-body"));
       let mut s = MarkdownStyle::from_theme(&self.theme);
       s.code_block_background = gloomy_core::srgb_hex("#121212");
       *style = s;
@@ -636,7 +638,22 @@ impl Chat {
     if self.confirm_close.is_some() {
       return;
     }
-    handle_input_event(&mut self.ui, &mut self.interaction, ev, clipboard);
+    let used =
+      handle_input_event(&mut self.ui, &mut self.interaction, ev, clipboard);
+    let typing = match ev {
+      InputEvent::Text(_) => true,
+      InputEvent::Key { text: Some(_), mods, .. } => {
+        !mods.command() && !mods.alt
+      }
+      _ => false,
+    };
+    if !used && typing {
+      // Typing while a message has focus (after selecting text in it)
+      // goes back to the composer.
+      self.interaction.focused_id = Some(COMPOSER_ID.into());
+      self.interaction.text_selections.clear();
+      handle_input_event(&mut self.ui, &mut self.interaction, ev, clipboard);
+    }
     for e in self.interaction.drain_text_events() {
       if let TextEvent::Submitted { text, .. } = e {
         self.send(text);

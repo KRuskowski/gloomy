@@ -88,6 +88,76 @@ pub fn width(icon: Icon, size: f32) -> f32 {
   fonts::measure(face(), size, &icon.text())
 }
 
+/// The icon that `text` consists of, if it is a single icon and
+/// nothing else (surrounding whitespace aside), with the color rich
+/// text markup gives it (`<color="#fff">…</color>`). Labels and buttons
+/// that show such a text draw the icon optically centred in their box
+/// instead of on the text baseline.
+pub fn lone_icon(text: &str) -> Option<(Icon, Option<Color>)> {
+  use crate::rich_text::{RichText, TextStyle};
+  let (plain, color) = if RichText::has_markup(text) {
+    let rich = RichText::parse(text, TextStyle::default());
+    let mut color = None;
+    for span in rich.spans.iter().filter(|s| !s.text.trim().is_empty()) {
+      color = Some(span.style.color);
+    }
+    (rich.to_plain(), color.filter(|_| !rich.is_plain))
+  } else {
+    (text.to_string(), None)
+  };
+  let mut chars = plain.trim().chars();
+  let c = chars.next()?;
+  if chars.next().is_some() {
+    return None;
+  }
+  Icon::from_glyph(c).map(|i| (i, color))
+}
+
+/// The box of `icon`'s ink in em units: left, top, right and bottom,
+/// measured from the pen position on the baseline, y growing down.
+/// Lucide draws its icons on a square with a little air around them,
+/// and not every icon's ink sits in the middle of it (a play triangle
+/// leans right); centring this box is what looks centred.
+pub fn ink_box(icon: Icon) -> [f32; 4] {
+  use wgpu_text::glyph_brush::ab_glyph::Font as _;
+  let font = face().font();
+  let em = font.units_per_em().unwrap_or(1000.0);
+  match font.outline(font.glyph_id(icon.glyph())) {
+    // ab_glyph keeps the top (the larger y, y up) in `min.y`.
+    Some(o) => [
+      o.bounds.min.x / em,
+      -o.bounds.min.y / em,
+      o.bounds.max.x / em,
+      -o.bounds.max.y / em,
+    ],
+    // No outline: the whole square, as the font's metrics place it.
+    None => {
+      let asc = font.ascent_unscaled() / em;
+      [0.0, -asc, 1.0, 1.0 - asc]
+    }
+  }
+}
+
+/// The em size of an icon drawn through the font fallback in text of
+/// `size` in `face`: the icon then has the em size of the letters
+/// around it (see [`fonts::fallback_scale`]).
+pub fn em_in(face_of_text: FontFace, size: f32) -> f32 {
+  if face_of_text == face() {
+    return size;
+  }
+  size * fonts::fallback_scale(face_of_text.font(), face().font())
+}
+
+/// Where to put the top-left corner of a text that holds only `icon`,
+/// drawn in the icon font at `em` pixels, so that its ink is centred on
+/// `center`.
+pub fn centred_origin(icon: Icon, em: f32, center: glam::Vec2) -> glam::Vec2 {
+  let [l, t, r, b] = ink_box(icon);
+  let ascent = fonts::line_metrics(face(), em).ascent;
+  let baseline = center.y - (t + b) * 0.5 * em;
+  glam::Vec2::new(center.x - (l + r) * 0.5 * em, baseline - ascent)
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;

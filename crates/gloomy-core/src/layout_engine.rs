@@ -859,17 +859,18 @@ pub(crate) fn get_fixed_size(widget: &Widget) -> (f32, f32) {
       (w, h)
     }
     Widget::Icon { size, .. } => (*size, *size),
-    Widget::Button { bounds, text, font, .. } => {
-      if bounds.width > 0.0 && bounds.height > 0.0 {
+    Widget::Button { bounds, text, width, height, .. } => {
+      // A width or height the button asks for wins; then bounds set by
+      // hand; then an estimate from the text.
+      let (bw, bh) = if bounds.width > 0.0 && bounds.height > 0.0 {
         (bounds.width, bounds.height)
       } else {
-        // We don't have a renderer here, so we'll use a slightly better estimation
-        // or ideally we should pass a measurement closure or have a global font cache access.
-        // For now, let's keep the estimation but acknowledge the font.
-        let w = text.len() as f32 * 10.0 + 20.0;
-        let h = 30.0;
-        (w, h)
-      }
+        (text.len() as f32 * 10.0 + 20.0, 30.0)
+      };
+      (
+        width.filter(|w| *w > 0.0).unwrap_or(bw),
+        height.filter(|h| *h > 0.0).unwrap_or(bh),
+      )
     }
     Widget::Label { width, height, size, text, font, .. } => {
       if *width > 0.0 && *height > 0.0 {
@@ -1488,6 +1489,45 @@ mod tests {
       *ch = children;
     }
     c
+  }
+
+  #[test]
+  fn a_button_in_a_row_takes_the_size_it_asks_for() {
+    let button = |text: &str, w: Option<f32>, h: Option<f32>| Widget::Button {
+      text: text.into(),
+      action: "a".into(),
+      bounds: WidgetBounds::default(),
+      style: crate::style::ButtonStyle::default(),
+      width: w,
+      height: h,
+      disabled: false,
+      layout: Layout::default(),
+      flex: 0.0,
+      grid_col: None,
+      grid_row: None,
+      col_span: 1,
+      row_span: 1,
+      font: None,
+    };
+    let mut row = auto_box(
+      Direction::Row,
+      vec![
+        // Long markup, but it asks for 50 x 24.
+        button(
+          "<size=\"11\">a very long label</size>",
+          Some(50.0),
+          Some(24.0),
+        ),
+        button("abc", None, None),
+      ],
+    );
+    compute_layout(&mut row, 0.0, 0.0, 400.0, 100.0);
+    let Widget::Container { children, .. } = &row else { panic!() };
+    let a = children[0].bounds();
+    assert_eq!((a.width, a.height), (50.0, 24.0));
+    // Without a size of its own: the estimate from the text, as before.
+    let b = children[1].bounds();
+    assert_eq!((b.width, b.height), (50.0, 30.0));
   }
 
   #[test]

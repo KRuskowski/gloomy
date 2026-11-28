@@ -358,6 +358,9 @@ pub struct Toast {
   pub remaining: f32,
   /// Seconds since it was pushed.
   pub age: f32,
+  /// A button in the toast: its label and the action it reports, for
+  /// "Show", "Undo" and the like (see [`ToastQueue::push_with_action`]).
+  pub action: Option<(String, String)>,
 }
 
 /// Notifications waiting to be shown, kept in application state.
@@ -417,8 +420,36 @@ impl ToastQueue {
       kind,
       remaining: seconds,
       age: 0.0,
+      action: None,
     });
     id
+  }
+
+  /// Adds a toast with a button labelled `label` that reports `action`
+  /// when clicked: the application handles it like any other action
+  /// (and may [`dismiss_action`](Self::dismiss_action) the toast).
+  /// Returns its id.
+  pub fn push_with_action(
+    &mut self,
+    text: impl Into<String>,
+    kind: ToastKind,
+    seconds: f32,
+    label: impl Into<String>,
+    action: impl Into<String>,
+  ) -> u64 {
+    let id = self.push(text, kind, seconds);
+    if let Some(t) = self.toasts.last_mut() {
+      t.action = Some((label.into(), action.into()));
+    }
+    id
+  }
+
+  /// Removes every toast whose button reports `action`. Returns whether
+  /// there was one.
+  pub fn dismiss_action(&mut self, action: &str) -> bool {
+    let before = self.toasts.len();
+    self.toasts.retain(|t| t.action.as_ref().is_none_or(|(_, a)| a != action));
+    before != self.toasts.len()
   }
 
   /// Removes a toast. Returns whether it existed.
@@ -708,14 +739,25 @@ pub struct MenuItem {
   pub label: String,
   /// Reported by `hit_test` when the entry is clicked.
   pub action: String,
+  /// The entry's shortcut, shown as a keycap on the right (`Ctrl+T`).
+  pub keys: Option<String>,
 }
 
 impl MenuItem {
   /// An entry showing `label` that reports `action`.
   pub fn new(label: impl Into<String>, action: impl Into<String>) -> Self {
-    Self { label: label.into(), action: action.into() }
+    Self { label: label.into(), action: action.into(), keys: None }
+  }
+
+  /// This entry with its shortcut shown as a keycap on the right.
+  pub fn with_keys(mut self, keys: impl Into<String>) -> Self {
+    self.keys = Some(keys.into());
+    self
   }
 }
+
+/// The text size of menu entries.
+const MENU_TEXT: f32 = 13.0;
 
 /// A small menu at the pointer, such as the right-click menu of a chat
 /// message (`text_area::context_menu_at` builds its entries).
@@ -736,10 +778,14 @@ pub struct ContextMenu {
 impl ContextMenu {
   /// A menu with `items` opened at `pos`.
   pub fn new(pos: Vec2, items: Vec<MenuItem>) -> Self {
+    let face = crate::fonts::FontFace::Sans;
     let longest = items
       .iter()
       .map(|i| {
-        crate::fonts::measure(crate::fonts::FontFace::Sans, 13.0, &i.label)
+        let keys = i.keys.as_deref().map_or(0.0, |k| {
+          crate::kbd::Keycap::new(k, face, MENU_TEXT).advance + 24.0
+        });
+        crate::fonts::measure(face, MENU_TEXT, &i.label) + keys
       })
       .fold(0.0, f32::max);
     Self { pos, items, width: (longest + 36.0).max(150.0) }
@@ -779,14 +825,24 @@ impl ContextMenu {
       set_bounds(&mut b, pad, top, w - pad * 2.0, row_h);
       let mut label = Widget::label(&item.label);
       if let Widget::Label { size: s, color, .. } = &mut label {
-        *s = 13.0;
+        *s = MENU_TEXT;
         *color = c.text;
       }
-      let m = crate::fonts::line_metrics(crate::fonts::FontFace::Sans, 13.0);
+      let face = crate::fonts::FontFace::Sans;
+      let m = crate::fonts::line_metrics(face, MENU_TEXT);
       let ly = top + (row_h - (m.ascent + m.descent)) * 0.5;
       set_bounds(&mut label, pad + 12.0, ly, w - pad * 2.0 - 12.0, row_h);
       children.push(b);
       children.push(label);
+      if let Some(keys) = &item.keys {
+        let mut k = crate::kbd::label(keys, MENU_TEXT, c.text_secondary);
+        let kw = match &k {
+          Widget::Label { width, .. } => *width,
+          _ => 0.0,
+        };
+        set_bounds(&mut k, w - pad - 8.0 - kw, ly, kw, row_h);
+        children.push(k);
+      }
     }
     let mut card = Widget::container();
     if let Widget::Container { layout, children: ch, style, id, .. } =
@@ -837,9 +893,28 @@ fn toast_card(t: &Toast, theme: &Theme) -> Widget {
     *height = Some(22.0);
     style.hover = BoxStyle::fill(c.hover).with_radius(4.0);
   }
+  let mut children = vec![bar, text];
+  if let Some((label, action)) = &t.action {
+    // The toast's own button, before the close button.
+    // The toast's text size, not a button's.
+    let text = format!("<size=\"13\">{label}</size>");
+    let mut b = flat_button(action, &text, c.hover, c.text);
+    let w = crate::fonts::measure(crate::fonts::FontFace::Sans, 13.0, label);
+    if let Widget::Button { width, height, style, .. } = &mut b {
+      *width = Some(w.ceil() + 20.0);
+      *height = Some(24.0);
+      style.idle = BoxStyle::fill(c.hover).with_radius(5.0);
+      style.hover = BoxStyle::fill(crate::theme::mix(c.hover, c.text, 0.15))
+        .with_radius(5.0);
+      style.active = style.hover.clone();
+    }
+    children.push(b);
+  }
+  children.push(close);
   let mut card = Widget::container();
-  if let Widget::Container { layout, children, padding, style, id, .. } =
-    &mut card
+  if let Widget::Container {
+    layout, children: ch, padding, style, id, ..
+  } = &mut card
   {
     *id = Some(format!("toast:{}", t.id));
     *layout = Layout {
@@ -853,7 +928,7 @@ fn toast_card(t: &Toast, theme: &Theme) -> Widget {
       .with_radius(8.0)
       .with_border(c.border, 1.0)
       .with_shadow((0.0, 6.0), 18.0, (0.0, 0.0, 0.0, 0.5));
-    *children = vec![bar, text, close];
+    *ch = children;
   }
   card
 }
@@ -906,6 +981,52 @@ mod tests {
     assert!(newest.x + newest.width <= 800.0 - 19.0);
     assert!(newest.y + newest.height <= 600.0 - 19.0);
     assert!(ToastQueue::new().layer(Vec2::ONE, &theme).is_none());
+  }
+
+  #[test]
+  fn a_toast_button_reports_its_action_and_dismisses_by_it() {
+    let theme = Theme::psychotropic();
+    let mut q = ToastQueue::new();
+    q.animate = false;
+    q.push("plain", ToastKind::Info, 5.0);
+    q.push_with_action("asks", ToastKind::Warning, 9.0, "Show", "go:2");
+    let size = Vec2::new(800.0, 600.0);
+    let mut w = q.layer(size, &theme).unwrap();
+    crate::layout_engine::compute_layout(&mut w, 0.0, 0.0, size.x, size.y);
+    // Find the button by walking the newest card.
+    fn find(w: &Widget, out: &mut Vec<(String, crate::WidgetBounds)>) {
+      match w {
+        Widget::Button { action, bounds, .. } => {
+          out.push((action.clone(), *bounds))
+        }
+        Widget::Container { children, .. } => {
+          children.iter().for_each(|c| find(c, out))
+        }
+        _ => {}
+      }
+    }
+    let mut buttons = Vec::new();
+    find(&w, &mut buttons);
+    let names: Vec<&str> = buttons.iter().map(|b| b.0.as_str()).collect();
+    assert!(names.contains(&"go:2"), "{names:?}");
+    // Only the toast that has one shows a button besides the close.
+    assert_eq!(names.iter().filter(|n| n.starts_with("toast:")).count(), 2);
+    let hit = crate::ui::hit_test(
+      &w,
+      {
+        let (_, b) = buttons.iter().find(|b| b.0 == "go:2").unwrap();
+        let card = match &w {
+          Widget::Container { children, .. } => children[0].bounds(),
+          _ => unreachable!(),
+        };
+        Vec2::new(card.x + b.x + b.width * 0.5, card.y + b.y + b.height * 0.5)
+      },
+      None,
+    );
+    assert_eq!(hit.map(|h| h.action).as_deref(), Some("go:2"));
+    assert!(q.dismiss_action("go:2"));
+    assert_eq!(q.toasts().len(), 1);
+    assert!(!q.dismiss_action("go:2"));
   }
 
   /// The x of the newest toast's card.

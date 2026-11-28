@@ -6,6 +6,9 @@ All notable changes to Gloomy are listed here, newest first. Gloomy is in early 
 
 ### Added
 
+- Keycaps: a key or shortcut can be shown as a small rounded box with a thin border, like the keys on a keyboard, for hints such as "press Y" or "Esc stops". Write `<kbd>Y</kbd>` in rich text (labels, buttons) or in Markdown (messages, tooltips, notifications); the box takes the color of the text around it. Menu entries can show their shortcut this way on the right (`MenuItem::with_keys`), and `kbd::label` makes a label of one keycap. See docs/rich_text.md.
+- A notification can carry a button of its own, such as "Show" or "Undo", that reports an action to the application (`ToastQueue::push_with_action`), and notifications can be removed by that action (`dismiss_action`).
+
 - Icons: about 120 icons from the Lucide set come with Gloomy, for buttons, tabs, lists, status lines and messages (`icons::Icon`, `icons::icon_label`). They take the color of the text around them and stay sharp at every size. An icon can go into any text, a button's label, a tab's title, a message or a notification, or stand on its own. Tabs can show an icon before their name (`TabBarItem::with_icon`). The icons are free to use (ISC license, included); docs/icons.md shows all of them and how to add more.
 - Animations: things on screen can now move smoothly instead of jumping, for example a button that changes color, a card that fades and slides in, or a dot that pulses while work is going on (`animation::Animator` with easing curves and springs). Any area of the screen can be faded and moved as a whole, and clicks follow it (`animation::Effect`). A window only draws extra frames while something actually moves. Animations run on a clock the application controls, so screenshots and recorded demos come out the same every time. People who prefer less motion can switch all of it off with `GLOOMY_REDUCED_MOTION=1`; see docs/animation.md.
 - Notifications slide in from the edge of the window with a little bounce and slide out when they expire.
@@ -41,6 +44,11 @@ All notable changes to Gloomy are listed here, newest first. Gloomy is in early 
 - Screenshots can be pinned to a specific graphics adapter with the `WGPU_ADAPTER_NAME` environment variable (for example `llvmpipe`), so they look identical on every machine.
 
 ### Changed
+
+- A label or button that shows only an icon now draws the icon exactly in its middle: the visible shape of the icon is centred, not the square it is drawn in, and not on a line of text. Icon-only buttons and icons placed in larger boxes no longer sit too high or lean to one side. An icon next to text stays aligned with the text as before.
+- A button now takes the width and height it is given. Before, a button inside a row or column ignored its own size and guessed one from the length of its text, so buttons with formatted text came out far too wide. Buttons without a size of their own are sized as before.
+- Formatted text in a button is centred by its real width (it used to be estimated, which put bold or wide text off centre), and text set in a smaller size with `<size>` is centred vertically for that size. A button's bold font is kept when its label uses formatting.
+- **Breaking:** new fields for keycaps and buttons in notifications and menus: rich text styles have `kbd`, text runs (`text_layout::Run`) have `pad`, run paints (`paint::RunPaint`) have `keycap`, notifications (`Toast`) have `action` and menu entries (`MenuItem`) have `keys`. Code that builds them field by field must add these; `TextStyle::default()`, `Run::new`, `RunPaint::color`, `MenuItem::new` and `ToastQueue::push` are not affected.
 
 - Notifications now slide in instead of appearing at once. Programs that redraw only on demand should draw the next frame while `ToastQueue::is_animating()` is true (as they do for eased scrolling); with `animate` switched off notifications appear in place as before.
 - **Breaking:** the interaction state has a new part for fades and moves (`effects`), tab entries (`TabBarItem`) have two new settings (`icon`, `pulse`), and notifications (`Toast`) know their age (`age`). Code that builds them field by field must add these; `InteractionState::new()`, `default()` and `TabBarItem::new()` are not affected.

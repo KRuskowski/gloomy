@@ -15,12 +15,21 @@ pub struct RunPaint {
   pub strikethrough: bool,
   /// Background drawn behind the run's fragments (inline code).
   pub background: Option<Color>,
+  /// The run is a keycap ([`crate::kbd`]): a box around its text, which
+  /// a padded run (`Run::padded`) leaves room for.
+  pub keycap: bool,
 }
 
 impl RunPaint {
   /// Plain text in `color`.
   pub fn color(color: Color) -> Self {
-    Self { color, underline: false, strikethrough: false, background: None }
+    Self {
+      color,
+      underline: false,
+      strikethrough: false,
+      background: None,
+      keycap: false,
+    }
   }
 }
 
@@ -168,6 +177,17 @@ pub fn draw_layout(
             3.0,
           );
         }
+      }
+      if paint.keycap && !frag.is_space {
+        // The run is set at the keycap's text size; the box belongs to
+        // the size of the text around it.
+        let text = &run.text[frag.start..frag.end];
+        let size = run.size / crate::kbd::SCALE;
+        let cap = crate::kbd::Keycap::new(text, run.face, size);
+        crate::ui::draw_keycap(ctx, &cap, x, baseline, size, paint.color);
+        let tx = x + run.pad;
+        draw_glyphs(ctx, text, tx, baseline, run.face, run.size, paint.color);
+        continue;
       }
       if !frag.is_space {
         let text = &run.text[frag.start..frag.end];

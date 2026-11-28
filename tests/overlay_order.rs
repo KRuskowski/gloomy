@@ -132,14 +132,15 @@ fn red_dialog(size: Vec2) -> Widget {
   overlay::modal_layer(body, size, &style)
 }
 
-/// Bounds of the first toast in a stacked overlay `[dialog, toasts]`.
+/// Bounds of the first toast in a stacked overlay `[dialog, toasts]`,
+/// inset by 3 px: its rounded corners leave what is behind visible.
 fn toast_rect(layer: &Widget) -> (f32, f32, f32, f32) {
   let Widget::Container { children, .. } = layer else { panic!("stack") };
   let Widget::Container { children: toasts, .. } = &children[1] else {
     panic!("toast layer")
   };
   let b = toasts[0].bounds();
-  (b.x, b.y, b.width, b.height)
+  (b.x + 3.0, b.y + 3.0, b.width - 6.0, b.height - 6.0)
 }
 
 #[test]

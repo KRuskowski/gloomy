@@ -400,6 +400,13 @@ impl<'s> Builder<'s> {
         let t = t.trim_end_matches('\n');
         if t.eq_ignore_ascii_case("<br>") || t.eq_ignore_ascii_case("<br/>") {
           self.text("\n");
+        } else if t.eq_ignore_ascii_case("<kbd>") {
+          // A keycap until </kbd>.
+          self.push_style(|s, _| s.kbd = true);
+        } else if t.eq_ignore_ascii_case("</kbd>") {
+          if self.cur_style().kbd {
+            self.pop_style();
+          }
         } else if !t.is_empty() {
           self.text(t);
         }
@@ -820,11 +827,14 @@ fn runs_of(spans: &[TextSpan], default_size: f32) -> Vec<Run<'_>> {
   spans
     .iter()
     .map(|s| {
-      Run::new(
-        &s.text,
-        s.style.face(),
-        s.style.font_size.unwrap_or(default_size),
-      )
+      let size = s.style.font_size.unwrap_or(default_size);
+      if s.style.kbd {
+        // A keycap: its text a little smaller, room for the box around.
+        let cap = crate::kbd::Keycap::new(&s.text, s.style.face(), size);
+        Run::new(&s.text, s.style.face(), cap.text_size).padded(cap.side())
+      } else {
+        Run::new(&s.text, s.style.face(), size)
+      }
     })
     .collect()
 }
@@ -837,6 +847,7 @@ fn paints_of(spans: &[TextSpan]) -> Vec<RunPaint> {
       underline: s.style.underline,
       strikethrough: s.style.strikethrough,
       background: s.style.background,
+      keycap: s.style.kbd,
     })
     .collect()
 }

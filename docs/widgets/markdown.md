@@ -86,4 +86,4 @@ Emoji, Chinese, Japanese and Korean text and symbols that Liberation lacks are d
 - `MarkdownDocument` is the incremental parser and layout cache the widget uses (`update`, `layout(width)`, `draw`, `link_at`, `plain_text`, and `stats` for how much work it did).
 - `layout_block` / `draw_block` lay out and draw single blocks.
 
-Images are shown as their alt text in link style; raw HTML is shown as text, except `<br>`, which breaks the line. Footnotes, math and definition lists are not supported.
+Images are shown as their alt text in link style; raw HTML is shown as text, except `<br>`, which breaks the line, and `<kbd>…</kbd>`, which draws its text as a keycap (a small bordered box around a key's name, see [keycaps](../rich_text.md#keycaps)); a keycap stays on one line and the text around it makes room for its box. Footnotes, math and definition lists are not supported.

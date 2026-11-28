@@ -340,8 +340,8 @@ fn render_rich_text(
   align: TextAlign,
   _max_width: Option<f32>,
 ) {
-  // Calculate total width for alignment
-  let (total_width, _) = rich_text.measure(default_size);
+  // The width for alignment, measured as drawn.
+  let total_width = rich_text.width(default_size);
 
   // Calculate starting X offset based on alignment
   let mut x_offset = match align {
@@ -355,17 +355,53 @@ fn render_rich_text(
     let size = span.style.font_size.unwrap_or(default_size);
     let base_font = span.style.font_family.as_deref();
 
-    // Select appropriate font variant based on bold/italic flags
-    let mono_name = span.style.monospace.then_some("mono");
-    let font_name = ctx
-      .text
-      .get_font_for_style(
-        mono_name.or(base_font),
-        span.style.bold,
-        span.style.italic,
-      )
-      .map(str::to_string);
+    // Select appropriate font variant based on bold/italic flags. A
+    // family that names an embedded face (`bold`, a button's font) or a
+    // registered font is drawn in the face the style measures with.
+    let named = base_font.is_none_or(|f| {
+      f == "regular"
+        || crate::fonts::FontFace::from_name(Some(f))
+          != crate::fonts::FontFace::Sans
+    });
+    let font_name = if named {
+      Some(span.style.face().name().to_string())
+    } else {
+      let mono_name = span.style.monospace.then_some("mono");
+      ctx
+        .text
+        .get_font_for_style(
+          mono_name.or(base_font),
+          span.style.bold,
+          span.style.italic,
+        )
+        .map(str::to_string)
+    };
     let font_name = font_name.as_deref();
+
+    if span.style.kbd {
+      // A keycap: the box, then the key's name in it, on the baseline
+      // of the text around it.
+      let face = span.style.face();
+      let cap = crate::kbd::Keycap::new(&span.text, face, size);
+      let x = base_pos.x + x_offset;
+      let baseline =
+        base_pos.y + crate::fonts::line_metrics(face, size).ascent;
+      draw_keycap(ctx, &cap, x, baseline, size, span.style.color);
+      let top =
+        baseline - crate::fonts::line_metrics(face, cap.text_size).ascent;
+      ctx.text.draw(
+        ctx.device,
+        ctx.queue,
+        &span.text,
+        Vec2::new(x + cap.text_x, top),
+        cap.text_size,
+        Vec4::from(span.style.color),
+        HorizontalAlign::Left,
+        font_name,
+      );
+      x_offset += cap.advance;
+      continue;
+    }
 
     // Render each character with cached measurements
     for ch in span.text.chars() {
@@ -411,6 +447,54 @@ fn render_rich_text(
       x_offset += char_width;
     }
   }
+}
+
+/// Draws the box of keycap `cap` that starts at `x` on `baseline`, in
+/// text of `size` drawn in `color`.
+pub(crate) fn draw_keycap(
+  ctx: &mut RenderContext,
+  cap: &crate::kbd::Keycap,
+  x: f32,
+  baseline: f32,
+  size: f32,
+  color: (f32, f32, f32, f32),
+) {
+  let (fill, border) = crate::kbd::colors(color);
+  let (bx, by) = (x + cap.box_x, baseline - cap.box_top);
+  let r = crate::kbd::radius(size);
+  crate::paint::fill_rect(ctx, bx, by, cap.box_width, cap.box_height, fill, r);
+  crate::paint::stroke_rect(
+    ctx,
+    bx,
+    by,
+    cap.box_width,
+    cap.box_height,
+    border,
+    r,
+    crate::kbd::BORDER,
+  );
+}
+
+/// Draws `icon` alone in the icon font at `em` pixels with its ink
+/// centred on `center` (see [`crate::icons::centred_origin`]).
+fn draw_lone_icon(
+  ctx: &mut RenderContext,
+  icon: crate::icons::Icon,
+  center: Vec2,
+  em: f32,
+  color: (f32, f32, f32, f32),
+) {
+  let pos = crate::icons::centred_origin(icon, em, center);
+  ctx.text.draw(
+    ctx.device,
+    ctx.queue,
+    &icon.text(),
+    pos,
+    em,
+    Vec4::from(color),
+    HorizontalAlign::Left,
+    Some(crate::icons::FONT_NAME),
+  );
 }
 
 /// Maps TextAlign to glyph_brush HorizontalAlign.
@@ -761,6 +845,22 @@ pub fn render_widget(widget: &Widget, ctx: &mut RenderContext) {
       // renderer that clip text incorrectly.
       let old_scissor: Option<Option<(u32, u32, u32, u32)>> = None;
 
+      if let Some((icon, markup_color)) = crate::icons::lone_icon(text) {
+        // An icon on its own: its ink in the middle of the label's box
+        // (horizontally by the alignment), not on a text baseline.
+        let face = crate::fonts::FontFace::from_name(font.as_deref());
+        let em = crate::icons::em_in(face, *size);
+        let w = if *width > 0.0 { *width } else { em };
+        let h = if *height > 0.0 { *height } else { em };
+        let cx = match text_align {
+          TextAlign::Left => em.min(w) * 0.5,
+          TextAlign::Center => w * 0.5,
+          TextAlign::Right => w - em.min(w) * 0.5,
+        };
+        let center = ctx.offset + Vec2::new(*x + cx, *y + h * 0.5);
+        draw_lone_icon(ctx, icon, center, em, markup_color.unwrap_or(*color));
+        return;
+      }
       let mut text_pos = ctx.offset + Vec2::new(*x, *y);
       if *text_align == TextAlign::Center {
         text_pos.x += width * 0.5;
@@ -935,7 +1035,24 @@ pub fn render_widget(widget: &Widget, ctx: &mut RenderContext) {
 
       draw_box(ctx, pos, size, box_style);
 
-      let text_size = 16.0;
+      // Rich text that sets its own size is centred for that size.
+      let text_size = if crate::rich_text::RichText::has_markup(text) {
+        let rich = crate::rich_text::RichText::parse(
+          text,
+          crate::rich_text::TextStyle::default(),
+        );
+        rich.max_size(16.0)
+      } else {
+        16.0
+      };
+      if let Some((icon, markup_color)) = crate::icons::lone_icon(text) {
+        // An icon-only button: the icon's ink in its middle.
+        let face = crate::fonts::FontFace::from_name(font.as_deref());
+        let em = crate::icons::em_in(face, text_size);
+        let color = markup_color.unwrap_or(style.text_color);
+        draw_lone_icon(ctx, icon, pos + size * 0.5, em, color);
+        return;
+      }
       let text_pos =
         pos + Vec2::new(bounds.width * 0.5, (bounds.height - text_size) * 0.5);
       // Determine text color based on state if supported, or just base color

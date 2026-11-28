@@ -74,6 +74,8 @@ toasts.handle_action(&action); // "toast:dismiss:{id}" from the × button
 
 Kinds `Info`, `Success`, `Warning` and `Error` set the accent bar color. Text is Markdown. Toasts stack in the bottom-right corner, newest at the bottom, at most `max_visible` at a time; `f32::INFINITY` as duration keeps one until dismissed.
 
+A toast can carry a button of its own, for "Show", "Undo" and the like: `push_with_action(text, kind, secs, "Show", "session:show:2")` adds it before the × button. A click reports the given action like any other button; the application handles it and may remove the toast with `dismiss_action("session:show:2")` (which removes every toast with that action, also useful once whatever it pointed to was dealt with another way).
+
 `toasts.next_expiry()` returns the seconds until the next toast disappears, so a window that only redraws on demand can schedule that frame (`win.redraw_after(...)`).
 
 New toasts slide in from the right edge with a little overshoot, and expiring ones slide out; while one moves, `toasts.is_animating()` is true and the window should draw the next frame. `toasts.animate = false` shows them in place at once (it starts off when `GLOOMY_REDUCED_MOTION=1` is set), and `toasts.settle()` ends the slides, for snapshots.
@@ -104,7 +106,7 @@ Texts are keyed by the action `hit_test` reports: a button's action, a tab's act
 
 ## Context menu
 
-`ContextMenu::new(pos, items)` is a small menu at the pointer; `layer(size, &theme)` draws it above a transparent click catcher. A click on an entry reports the entry's action, a click anywhere else reports `overlay::MENU_DISMISS_ACTION`; close the menu either way.
+`ContextMenu::new(pos, items)` is a small menu at the pointer (`MenuItem::new(label, action)`, and `.with_keys("Ctrl+T")` for a shortcut shown as a keycap on the right of the entry, see [keycaps](rich_text.md#keycaps)); `layer(size, &theme)` draws it above a transparent click catcher. A click on an entry reports the entry's action, a click anywhere else reports `overlay::MENU_DISMISS_ACTION`; close the menu either way.
 
 For text, `text_area::context_menu_at(&ui, &mut interaction, pos)` builds the entries for a right click: it focuses the text field, transcript or Markdown widget under the pointer (keeping an existing selection there) and returns "Copy" when something is selected, "Select all", and "Copy code block" over a code block. It returns no entries when there is no text under the pointer. Run the chosen entry with `text_area::handle_context_action(&mut ui, &mut interaction, action, menu.pos, &mut clipboard)`:
 

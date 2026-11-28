@@ -22,6 +22,7 @@ pub mod icons;
 pub mod image_renderer;
 pub mod input;
 pub mod interaction;
+pub mod kbd;
 pub mod key_chord;
 pub mod kpi;
 pub mod layout;

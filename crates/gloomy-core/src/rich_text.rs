@@ -22,6 +22,10 @@ pub struct TextStyle {
   /// Link target; widgets that support links report it on click.
   #[serde(default)]
   pub link: Option<String>,
+  /// Draw the text as a keycap: a small bordered box around a key's
+  /// name (`<kbd>` in markup and Markdown, see [`crate::kbd`]).
+  #[serde(default)]
+  pub kbd: bool,
 }
 
 impl TextStyle {
@@ -30,17 +34,22 @@ impl TextStyle {
   /// the embedded face matching the flags.
   pub fn face(&self) -> crate::fonts::FontFace {
     use crate::fonts::FontFace;
+    // An embedded face named as the family (`bold`, as a button's font)
+    // adds its weight and slant to the flags.
+    let (mut mono, mut bold, mut italic) =
+      (self.monospace, self.bold, self.italic);
     if let Some(family) = self.font_family.as_deref() {
-      if let custom @ FontFace::Custom(_) = FontFace::from_name(Some(family)) {
-        return custom;
+      match FontFace::from_name(Some(family)) {
+        custom @ FontFace::Custom(_) => return custom,
+        FontFace::SansBold => bold = true,
+        FontFace::SansItalic => italic = true,
+        FontFace::SansBoldItalic => (bold, italic) = (true, true),
+        FontFace::Mono => mono = true,
+        FontFace::MonoBold => (mono, bold) = (true, true),
+        FontFace::Sans => {}
       }
     }
-    let mono = self.monospace
-      || matches!(
-        self.font_family.as_deref(),
-        Some("mono") | Some("monospace") | Some("mono-bold")
-      );
-    crate::fonts::FontFace::from_flags(mono, self.bold, self.italic)
+    crate::fonts::FontFace::from_flags(mono, bold, italic)
   }
 
   /// A style with the given color and defaults otherwise.
@@ -86,6 +95,7 @@ impl Default for TextStyle {
       monospace: false,
       background: None,
       link: None,
+      kbd: false,
     }
   }
 }
@@ -141,6 +151,35 @@ impl RichText {
   /// Quick check if text contains markup.
   pub fn has_markup(text: &str) -> bool {
     text.contains('<') && text.contains('>')
+  }
+
+  /// The width the text takes on one line, measured with the fonts it
+  /// is drawn in (keycaps with their boxes), at `default_size` where a
+  /// span sets no size.
+  pub fn width(&self, default_size: f32) -> f32 {
+    self
+      .spans
+      .iter()
+      .map(|span| {
+        let size = span.style.font_size.unwrap_or(default_size);
+        let face = span.style.face();
+        if span.style.kbd {
+          crate::kbd::Keycap::new(&span.text, face, size).advance
+        } else {
+          crate::fonts::measure(face, size, &span.text)
+        }
+      })
+      .sum()
+  }
+
+  /// The largest font size of the spans, `default_size` where a span
+  /// sets none.
+  pub fn max_size(&self, default_size: f32) -> f32 {
+    self
+      .spans
+      .iter()
+      .map(|s| s.style.font_size.unwrap_or(default_size))
+      .fold(0.0, f32::max)
   }
 
   /// Measure total text dimensions (approximate).
@@ -260,6 +299,7 @@ impl MarkupParser {
       "underline" | "u" => TagType::Underline,
       "strike" | "del" => TagType::Strike,
       "code" | "mono" => TagType::Mono,
+      "kbd" => TagType::Kbd,
       "span" => TagType::Span,
       _ => {
         return Err(format!("Unknown tag: {}", tag_name));
@@ -404,6 +444,9 @@ impl MarkupParser {
       TagType::Mono => {
         style.monospace = true;
       }
+      TagType::Kbd => {
+        style.kbd = true;
+      }
       TagType::Span => {
         // Apply all attributes
         if let Some(color_str) = attrs.get("color") {
@@ -482,6 +525,7 @@ enum TagType {
   Underline,
   Strike,
   Mono,
+  Kbd,
   Span,
 }
 
@@ -524,6 +568,35 @@ pub fn parse_hex_color(hex: &str) -> Result<(f32, f32, f32, f32), String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn a_kbd_tag_marks_its_text_as_a_keycap_and_measures_its_box() {
+    use crate::fonts::FontFace;
+    let r = RichText::parse("Press <kbd>Esc</kbd>", TextStyle::default());
+    assert_eq!(r.spans.len(), 2);
+    assert!(!r.spans[0].style.kbd && r.spans[1].style.kbd);
+    let w = r.width(14.0);
+    let expect = crate::fonts::measure(FontFace::Sans, 14.0, "Press ")
+      + crate::kbd::Keycap::new("Esc", FontFace::Sans, 14.0).advance;
+    assert!((w - expect).abs() < 0.01, "{w} vs {expect}");
+    // A widget's font named as the family counts: a bold button's label
+    // is measured bold.
+    let bold =
+      TextStyle { font_family: Some("bold".into()), ..Default::default() };
+    assert_eq!(bold.face(), FontFace::SansBold);
+    let mono_bold = TextStyle {
+      font_family: Some("mono-bold".into()),
+      ..Default::default()
+    };
+    assert_eq!(mono_bold.face(), FontFace::MonoBold);
+    let sized = RichText::parse("<size=11>a</size>b", TextStyle::default());
+    assert_eq!(sized.max_size(16.0), 16.0);
+    assert_eq!(
+      RichText::parse("<size=11>ab</size>", TextStyle::default())
+        .max_size(16.0),
+      11.0
+    );
+  }
 
   #[test]
   fn test_has_markup() {

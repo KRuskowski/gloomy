@@ -20,12 +20,22 @@ pub struct Run<'a> {
   pub face: FontFace,
   /// Font size in logical pixels.
   pub size: f32,
+  /// Extra space before and after the run's text. A run with padding
+  /// is kept together on one line, like a word: a keycap
+  /// ([`crate::kbd`]) uses it for its box.
+  pub pad: f32,
 }
 
 impl<'a> Run<'a> {
   /// Creates a run.
   pub fn new(text: &'a str, face: FontFace, size: f32) -> Self {
-    Self { text, face, size }
+    Self { text, face, size, pad: 0.0 }
+  }
+
+  /// This run with `pad` pixels of space before and after its text.
+  pub fn padded(mut self, pad: f32) -> Self {
+    self.pad = pad.max(0.0);
+    self
   }
 }
 
@@ -169,6 +179,20 @@ fn segments(runs: &[Run], tab: f32) -> Vec<Segment> {
   let mut global = 0;
   for (ri, run) in runs.iter().enumerate() {
     let text = run.text;
+    if run.pad > 0.0 && !text.is_empty() {
+      // A padded run (a keycap) is one unbreakable piece.
+      out.push(Segment {
+        run: ri,
+        start: 0,
+        end: text.len(),
+        global_start: global,
+        width: seg_width(run, 0, text.len(), tab) + 2.0 * run.pad,
+        kind: SegKind::Word,
+        break_after: false,
+      });
+      global += text.len();
+      continue;
+    }
     let mut iter = text.char_indices().peekable();
     while let Some((start, c)) = iter.next() {
       let (kind, end, break_after) = if c == '\n' {
@@ -460,7 +484,11 @@ impl TextLayout {
       if offset >= f.global_start && offset <= fend {
         let run = &runs[f.run];
         let local = f.start + (offset - f.global_start);
-        return f.x + seg_width(run, f.start, local, 4.0);
+        if run.pad > 0.0 && local == run.text.len() {
+          return f.x + f.width;
+        }
+        let pad = if local > 0 { run.pad } else { 0.0 };
+        return f.x + pad + seg_width(run, f.start, local, 4.0);
       }
     }
     line.fragments.last().map(|f| f.x + f.width).unwrap_or(line.indent)
@@ -482,7 +510,7 @@ impl TextLayout {
       if x < f.x + f.width {
         let run = &runs[f.run];
         let text = &run.text[f.start..f.end];
-        let mut px = f.x;
+        let mut px = f.x + run.pad;
         for (ci, c) in text.char_indices() {
           let cw = char_width(run.face, run.size, c, 4.0);
           if x < px + cw * 0.5 {
@@ -550,6 +578,34 @@ impl TextLayout {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn a_padded_run_is_kept_together_with_room_around_it() {
+    let style = ParagraphStyle::default();
+    let w = |t: &str| fonts::measure(FontFace::Sans, 14.0, t);
+    let runs = [
+      Run::new("press ", FontFace::Sans, 14.0),
+      Run::new("Ctrl Shift", FontFace::Sans, 14.0).padded(5.0),
+      Run::new(" now", FontFace::Sans, 14.0),
+    ];
+    let l = layout_runs(&runs, 0.0, &style);
+    let expect = w("press ") + w("Ctrl Shift") + 10.0 + w(" now");
+    assert!((l.width - expect).abs() < 0.5, "{} vs {expect}", l.width);
+    // The padded run is one fragment, even with a space inside.
+    let frags = &l.lines[0].fragments;
+    let pad = frags.iter().filter(|f| f.run == 1).collect::<Vec<_>>();
+    assert_eq!(pad.len(), 1);
+    assert!((pad[0].width - w("Ctrl Shift") - 10.0).abs() < 0.5);
+    // Too narrow for both: it moves to the next line whole.
+    let narrow = layout_runs(&runs, w("press ") + 30.0, &style);
+    assert!(narrow.lines.len() >= 2);
+    assert!(narrow.lines[1].fragments.iter().any(|f| f.run == 1));
+    assert!(!narrow.lines[0].fragments.iter().any(|f| f.run == 1));
+    // The caret steps over the padding.
+    let (_, x_start) = l.caret(&runs, 6);
+    let (_, x_end) = l.caret(&runs, 16);
+    assert!((x_end - x_start - pad[0].width).abs() < 0.5);
+  }
 
   fn texts(layout: &TextLayout, text: &str) -> Vec<String> {
     layout.lines.iter().map(|l| text[l.start..l.end].to_string()).collect()

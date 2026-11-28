@@ -931,8 +931,9 @@ fn list_end(items: &[Widget]) -> Option<ListPos> {
 pub fn selection_text(items: &[Widget], sel: &ListSelection) -> String {
   let (start, end) = sel.ordered();
   let mut out: Vec<String> = Vec::new();
-  for i in start.item..=end.item.min(items.len().saturating_sub(1)) {
-    for (part, md) in markdown_parts(&items[i]).into_iter().enumerate() {
+  let span = items.iter().enumerate().skip(start.item);
+  for (i, item) in span.take(end.item + 1 - start.item) {
+    for (part, md) in markdown_parts(item).into_iter().enumerate() {
       let key = (i, part);
       if key < (start.item, start.part) || key > (end.item, end.part) {
         continue;

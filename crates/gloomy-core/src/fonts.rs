@@ -411,7 +411,7 @@ pub fn set_system_fallback(enabled: bool) {
 pub fn is_emoji(c: char) -> bool {
   matches!(c as u32,
     0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0x2B00..=0x2BFF | 0x2300..=0x23FF
-    | 0xFE0F | 0x200D | 0x1F1E6..=0x1F1FF)
+    | 0xFE0F | 0x200D)
 }
 
 /// Index of the font used for `c` when a face lacks it, or `None` when no

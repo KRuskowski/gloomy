@@ -140,7 +140,7 @@ impl InteractionState {
     if elapsed >= self.caret.timeout {
       return true;
     }
-    (elapsed.as_nanos() / interval.as_nanos()) % 2 == 0
+    (elapsed.as_nanos() / interval.as_nanos()).is_multiple_of(2)
   }
 
   /// When the caret next turns on or off, so the application can draw a

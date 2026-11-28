@@ -25,7 +25,7 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
 }
 
 fn has_family(name: &str) -> bool {
-  fonts::system_fallback_families().iter().any(|f| *f == name)
+  fonts::system_fallback_families().contains(&name)
 }
 
 fn column(children: Vec<Widget>) -> Widget {

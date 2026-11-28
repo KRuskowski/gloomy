@@ -21,6 +21,22 @@ In RON: `Markdown(id: Some("intro"), source: "**Hi** there")`.
 
 To stream a reply, append to `source` (or replace it with a longer string) each time a chunk arrives and re-run layout. The widget notices that the new text extends the old one, re-parses only from the start of the last block and lays out only the blocks that changed, so an update costs roughly the size of the paragraph being written, not of the whole reply. Any other change (editing the middle, a different style or highlighter) re-parses everything.
 
+## Fitting the text
+
+By default a Markdown widget fills the width it is given. With `fit_width: true` (and no fixed `width`) it is only as wide as its text needs: the longest line of a paragraph, code block or table, plus indents and padding. In a row, or in a column that does not stretch its children (`align_items: Start`, `Center` or `End`), it gets that width, capped at the width available and at `max_width_fraction` of it (default 1.0). A container around it with no fixed width takes its size from it, which makes chat bubbles:
+
+```rust
+let mut text = Widget::markdown(&message);
+if let Widget::Markdown { fit_width, max_width_fraction, .. } = &mut text {
+  *fit_width = true;
+  *max_width_fraction = 0.75;
+}
+let bubble = /* a Container with padding and a background, children: [text] */;
+let row = /* a Column with align_items: End, children: [bubble] */;
+```
+
+Text that does not fit wraps at the cap, and the bubble then uses the full capped width, as a browser's `fit-content` does. The natural width is cached per block, so a streaming reply only measures its newest block again. In RON: `Markdown(source: "Hi", fit_width: true, max_width_fraction: 0.75)`.
+
 ## Styling
 
 `MarkdownStyle` holds sizes and colors: body size and line height, text, muted and heading colors, heading scales, optional colors for strong and emphasized text, link color, inline code text and background, code block background, border, text and padding, quote bar and text, rule, bullet and table colors, block spacing and indents. `MarkdownStyle::from_theme(&theme)` derives everything from a `Theme`; adjust fields afterwards as needed. Styles are resolved while parsing, so changing the style re-parses.
@@ -51,13 +67,17 @@ The spans' font size and monospace flag are filled in when left unset, so a high
 
 ## Links and copying
 
-Give the widget an `id` and `hit_test` reports a link under the pointer as the action `"{id}:link:{url}"`; `markdown::parse_link_action` splits it. Opening the URL is up to the application.
+Give the widget an `id` and `hit_test` reports a link under the pointer as the action `"{id}:link:{url}"`; `markdown::parse_link_action` splits it. Gloomy never opens links by itself. To open one in the browser, call `gloomy_core::links::open_url(url)`: it accepts only `http`, `https` and `mailto` links (others are refused before anything starts; `open_url_with_schemes` takes a different list) and runs `xdg-open` on Linux, `open` on macOS and the URL handler on Windows, without a shell. `cursor::cursor_icon_at` shows a pointing hand over links.
 
 A Markdown widget with an `id` is selectable like a read-only text field: dragging selects across paragraphs, list items, table cells and code lines, Shift+click extends, a double-click selects a word, and with the widget focused (clicking it focuses it) Ctrl+C copies the selection as plain text, Ctrl+A selects everything and Escape clears the selection. This goes through the same `handle_pointer_event` and `handle_input_event` calls as text fields; the selection lives in `InteractionState::text_selections` and is drawn in `MarkdownStyle::selection`. Copied text joins lines of one block with a newline and blocks with a blank line.
 
 ![Selected Markdown](../../tests/snapshots/markdown_selection.png)
 
-For a "copy message" button, copy the Markdown `source` itself, or plain text from `MarkdownDocument::plain_text()` / `Block::plain_text()`.
+For a "copy message" button, copy the Markdown `source` itself, or plain text from `MarkdownDocument::plain_text()` / `Block::plain_text()`. `MarkdownDocument::code_block_at(point)` returns the code of the code block under a point, which the right-click menu's "Copy code block" uses.
+
+Inside a `VirtualList`, Markdown messages are selected together: a selection can run from one message into the next, and they need no id for it. See [VirtualList](virtual_list.md#selecting-and-copying-messages).
+
+Emoji, Chinese, Japanese and Korean text and symbols that Liberation lacks are drawn with fallback fonts, emoji in color where the system has a color emoji font; see [fonts](../fonts.md).
 
 ## Lower-level API
 

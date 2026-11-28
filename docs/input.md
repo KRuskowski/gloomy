@@ -18,6 +18,19 @@ Convert from winit with `InputEvent::from_winit(&key_event, modifiers_state)` an
 
 Text fields report changes and submits as `TextEvent`s; read them with `interaction.drain_text_events()`.
 
+Pressing on a message in a `VirtualList` focuses the list; with the list focused, `handle_input_event` copies the selection across messages (Ctrl+C), selects the whole transcript (Ctrl+A) and scrolls with PageUp, PageDown, Home, End and the arrow keys. See [VirtualList](widgets/virtual_list.md#selecting-and-copying-messages).
+
+## Mouse cursor, right-click menu, links
+
+- `cursor::cursor_icon_at(&ui, overlay, &interaction, pos)` returns the cursor shape for a point (I-beam, pointing hand or arrow); `GloomyWindow::set_cursor_icon` applies it.
+- `text_area::context_menu_at` and `handle_context_action` provide Copy, Select all and Copy code block for a right click; `overlay::ContextMenu` draws the menu. See [overlays](overlays.md#context-menu).
+- Links in Markdown are reported as `"{id}:link:{url}"` actions. `links::open_url(url)` opens `http`, `https` and `mailto` links in the browser when the application decides to; Gloomy never opens anything by itself.
+- `Modifiers::COMMAND` is the platform's shortcut modifier on its own (Command on macOS, Ctrl elsewhere), handy for building shortcut events.
+
+## Input method placement
+
+`text_area::ime_cursor_area(&ui, &interaction)` returns the caret rectangle of the focused text field (window coordinates). `GloomyWindow::update_text_input(&ui, &interaction)` enables the input method while a text field has focus and moves its candidate window to the caret; call it after each layout.
+
 ## Shortcuts
 
 `Shortcuts` maps key chords to action names, for application-level keys that should work whatever has focus:

@@ -176,6 +176,10 @@ actual render is compared pixel-by-pixel. If the images
 differ, `_actual.png` and `_diff.png` files are saved next
 to the golden for inspection.
 
+**Making snapshots repeatable.** The driver turns caret blinking off (`interaction.caret.enabled = false`), so a focused text field always shows its caret however long rendering takes. Characters the embedded fonts lack (emoji, CJK, some symbols) are drawn with fonts found on the machine; set `GLOOMY_SYSTEM_FONTS=0` or call `gloomy_core::fonts::set_system_fallback(false)` when such text must look the same everywhere, or ship the font with `fonts::add_fallback_font`. The font settings are process-wide, so tests that change them belong in their own test file (`tests/font_fallback.rs` does this).
+
+**Testing redraw scheduling.** `gloomy_app::FrameScheduler` has an explicit clock (`poll(now)`, `begin_frame(now)`), so an application's frame logic can be tested without a window; see the tests in `crates/gloomy-app/src/schedule.rs`.
+
 ## Best Practices
 
 1.  **Stable IDs**: Assign unique, stable `id`s to all

@@ -70,7 +70,12 @@ These modules in `gloomy-core` work together for text-heavy UIs such as chat cli
 - `tab_bar`, `overlay`: the `TabBar` widget, and modal dialogs and toasts built as an overlay layer drawn by `ui::render_overlay` after the main tree, because the renderer draws all shapes before all text.
 - `paint`: small drawing helpers (rectangles, laid-out text) shared by these widgets.
 
-Rows and columns ask height-for-width widgets (text areas, Markdown, and auto-height containers holding them) for their height at the width they receive, so wrapped text pushes its neighbours down. Containers cache their layout; call `mark_dirty()` on the root before `compute_layout` after content changed.
+- `fonts`: a process-wide font table (embedded faces, registered fonts, system fallback fonts found with `fontdb`) and the fallback rules; `color_glyphs` draws color bitmap emoji from an atlas inside the text pass. See [fonts.md](fonts.md).
+- `cursor`: the mouse cursor shape for a point. `links`: opening URLs on request.
+
+Rows and columns ask height-for-width widgets (text areas, Markdown, and auto-height containers holding them) for their height at the width they receive, so wrapped text pushes its neighbours down. Rows and non-stretching columns give content-sized widgets (`Markdown` with `fit_width`, and auto-width containers holding one) their natural width, capped at the space available (`layout_engine::intrinsic_width`). Containers are laid out again on every `compute_layout`; wrapped text keeps its own caches (Markdown blocks, VirtualList item heights), so this stays cheap. `mark_dirty()` is no longer needed.
+
+`gloomy-app` draws a window only when needed: each window has a `FrameScheduler` fed by input, `request_redraw`, timers and `Waker` wakeups from other threads. See [app_loop.md](app_loop.md).
 
 ## High-Performance Data Strategy (Excel-like Workloads)
 
@@ -91,10 +96,9 @@ To support user-provided TTF fonts at runtime, Gloomy must work around the immut
 
 1.  **Limitation**: The `TextBrush` cannot accept new fonts after creation.
 2.  **Strategy**: "Stop-the-world" Rebuild.
-    -   When `add_font(bytes)` is called, the renderer parses the new font.
-    -   it appends it to the internal list of `FontArc` instances.
-    -   It **destroys** the old `TextBrush` and **builds a new one** with the updated font list.
-3.  **Performance**: This is an expensive operation (re-allocating texture atlases), so it should only occur on specific user actions (e.g., "Import Font"), but subsequent rendering remains performant.
+    -   Fonts live in the shared table of `gloomy_core::fonts`; `add_font(name, bytes)` registers one there, and loading a system fallback font adds one too. Each addition bumps the table's generation.
+    -   At the start of `render`, a `TextRenderer` whose brushes were built for an older generation **destroys** them and **builds new ones** with the updated font list. A font's brush id is its table index (plus the renderer's own fonts, for the legacy constructors).
+3.  **Performance**: This re-allocates the glyph atlases, so it happens a few times at most: when the application adds fonts, and the first time an emoji or CJK character needs a system font.
 
 ## Dependencies
 

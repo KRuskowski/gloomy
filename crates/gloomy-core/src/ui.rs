@@ -57,6 +57,9 @@ pub struct RenderContext<'a> {
   pub scale_factor: f32, // Added scale factor
   pub overlay_queue: Vec<(Widget, Vec2)>, // Widget + Absolute Position
   pub data_provider: Option<&'a dyn crate::data_source::DataProvider>,
+  /// The part of a list selection that falls on the list item being
+  /// drawn (set by `VirtualList` while drawing its items).
+  pub selection_scope: Option<crate::virtual_list::SelectionScope>,
   pub widget_tracker: Option<&'a mut crate::widget_state::WidgetStateTracker>,
   pub deferred_draws: Option<
     &'a mut Vec<
@@ -114,6 +117,7 @@ impl<'a> RenderContext<'a> {
       scale_factor, // Init field
       overlay_queue: Vec::new(),
       data_provider,
+      selection_scope: None,
       widget_tracker,
       deferred_draws,
     }

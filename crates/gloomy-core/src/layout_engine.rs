@@ -38,6 +38,11 @@ pub fn compute_layout(
               total_flex += flex_val;
             } else {
               let (w, mut h) = get_fixed_size(child);
+              let w = if fits_content(child) {
+                intrinsic_width(child, content_width).min(content_width)
+              } else {
+                w
+              };
               if matches!(layout.direction, Direction::Column)
                 && wants_height_for_width(child)
               {
@@ -106,6 +111,11 @@ pub fn compute_layout(
           for child in children.iter_mut() {
             let child_flex = get_flex(child);
             let (mut child_w, mut child_h) = get_fixed_size(child); // Start with desired/fixed size
+            if child_flex <= 0.0 && fits_content(child) {
+              // Sized to its text, but never wider than the container.
+              child_w =
+                intrinsic_width(child, content_width).min(content_width);
+            }
             if child_flex <= 0.0 && wants_height_for_width(child) {
               // Text that wraps: its height depends on the width it
               // gets, which a column knows up front.
@@ -527,6 +537,79 @@ pub fn wants_height_for_width(widget: &Widget) -> bool {
   }
 }
 
+/// The width a `fit_width` Markdown widget wants: its text without
+/// wrapping, rounded up so laying it out at that width wraps nothing.
+fn markdown_fit(
+  cache: &crate::markdown::MarkdownCache,
+  source: &str,
+  style: &crate::markdown::MarkdownStyle,
+  highlighter: &crate::markdown::Highlighter,
+) -> f32 {
+  (cache.natural_width(source, style, highlighter) + 1.0).ceil().max(1.0)
+}
+
+/// Whether a widget sizes itself to its content when its parent does
+/// not stretch it: a Markdown widget with `fit_width`, or an auto-width
+/// row or column holding one (a chat bubble).
+pub fn fits_content(widget: &Widget) -> bool {
+  match widget {
+    Widget::Markdown { width: None, fit_width, .. } => *fit_width,
+    Widget::Container { width: None, children, layout, .. } => {
+      matches!(layout.direction, Direction::Row | Direction::Column)
+        && children.iter().any(fits_content)
+    }
+    _ => false,
+  }
+}
+
+/// Width `widget` takes when `available` is the most it can get and its
+/// parent does not stretch it. Content-sized widgets
+/// ([`fits_content`]) report what their text needs, capped at
+/// `available` (and at their `max_width_fraction` of it); everything
+/// else reports its fixed or intrinsic width.
+pub fn intrinsic_width(widget: &Widget, available: f32) -> f32 {
+  if !fits_content(widget) {
+    return get_fixed_size(widget).0;
+  }
+  match widget {
+    Widget::Markdown {
+      source,
+      style,
+      highlighter,
+      cache,
+      max_width_fraction,
+      ..
+    } => {
+      let frac = if *max_width_fraction > 0.0 {
+        max_width_fraction.min(1.0)
+      } else {
+        1.0
+      };
+      markdown_fit(cache, source, style, highlighter)
+        .min(available * frac)
+        .max(1.0)
+    }
+    Widget::Container { padding, layout, children, .. } => {
+      let inner = (available - padding * 2.0).max(0.0);
+      let content = match layout.direction {
+        Direction::Row => {
+          let n = children.len();
+          let gaps = if n > 1 { (n - 1) as f32 * layout.spacing } else { 0.0 };
+          let sum: f32 =
+            children.iter().map(|c| intrinsic_width(c, inner)).sum();
+          sum + gaps
+        }
+        _ => children
+          .iter()
+          .map(|c| intrinsic_width(c, inner))
+          .fold(0.0, f32::max),
+      };
+      (content + padding * 2.0).min(available)
+    }
+    _ => get_fixed_size(widget).0,
+  }
+}
+
 /// Height `widget` needs when laid out `width` wide.
 ///
 /// Wrapped text (text areas, and auto-height rows and columns holding
@@ -563,7 +646,7 @@ pub fn measure_height(widget: &Widget, width: f32) -> f32 {
             let cw = if matches!(layout.align_items, Align::Stretch) {
               inner
             } else {
-              get_fixed_size(c).0.min(inner).max(0.0)
+              intrinsic_width(c, inner).min(inner).max(0.0)
             };
             let cw = if cw <= 0.0 { inner } else { cw };
             h += measure_height(c, cw);
@@ -597,7 +680,7 @@ fn row_widths(children: &[Widget], inner: f32, spacing: f32) -> Vec<f32> {
     if f > 0.0 {
       flex += f;
     } else {
-      fixed += get_fixed_size(c).0;
+      fixed += intrinsic_width(c, inner);
     }
   }
   let free = (inner - fixed - gaps).max(0.0);
@@ -608,7 +691,7 @@ fn row_widths(children: &[Widget], inner: f32, spacing: f32) -> Vec<f32> {
       if f > 0.0 {
         free * f / flex
       } else {
-        get_fixed_size(c).0
+        intrinsic_width(c, inner)
       }
     })
     .collect()
@@ -690,7 +773,7 @@ fn calculate_tree_height_recursive(
 }
 
 // Helper to get fixed/intrinsic size
-fn get_fixed_size(widget: &Widget) -> (f32, f32) {
+pub(crate) fn get_fixed_size(widget: &Widget) -> (f32, f32) {
   match widget {
     Widget::Container {
       bounds,
@@ -801,6 +884,18 @@ fn get_fixed_size(widget: &Widget) -> (f32, f32) {
     Widget::TextArea { width, bounds, .. } => {
       let w =
         width.unwrap_or(if bounds.width > 0.0 { bounds.width } else { 300.0 });
+      (w, measure_height(widget, w))
+    }
+    Widget::Markdown {
+      width: None,
+      fit_width: true,
+      source,
+      style,
+      highlighter,
+      cache,
+      ..
+    } => {
+      let w = markdown_fit(cache, source, style, highlighter);
       (w, measure_height(widget, w))
     }
     Widget::Markdown { width, bounds, .. } => {

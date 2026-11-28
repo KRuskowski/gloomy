@@ -11,6 +11,7 @@
 
 pub mod clipboard;
 pub mod container;
+pub mod cursor;
 pub mod data_source;
 pub mod datagrid;
 pub mod fonts;

@@ -640,6 +640,15 @@ pub enum Widget {
     /// Fixed width; otherwise the layout decides.
     #[serde(default)]
     width: Option<f32>,
+    /// Be only as wide as the text needs (up to the width available),
+    /// instead of filling the width. Inside a column that does not
+    /// stretch its children, this makes chat bubbles hug short messages.
+    #[serde(default)]
+    fit_width: bool,
+    /// With `fit_width`, the largest share of the available width to
+    /// use (1.0 = all of it).
+    #[serde(default = "default_fraction_one")]
+    max_width_fraction: f32,
     #[serde(default)]
     flex: f32,
     #[serde(default)]
@@ -1053,6 +1062,10 @@ fn default_active_color() -> Color {
   (0.6, 0.6, 0.6, 1.0) // Flat light gray
 }
 
+fn default_fraction_one() -> f32 {
+  1.0
+}
+
 fn default_span_one() -> usize {
   1
 }
@@ -1144,6 +1157,8 @@ impl Widget {
       style: crate::markdown::MarkdownStyle::default(),
       bounds: WidgetBounds::default(),
       width: None,
+      fit_width: false,
+      max_width_fraction: 1.0,
       flex: 0.0,
       grid_col: None,
       grid_row: None,

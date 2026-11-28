@@ -860,6 +860,72 @@ fn text_item(
   (DocItem::Text { origin: Vec2::new(x, y), layout, spans: spans.to_vec() }, h)
 }
 
+/// Width of `spans` set on one line (no wrapping).
+fn unwrapped_width(spans: &[TextSpan], style: &MarkdownStyle) -> f32 {
+  let runs = runs_of(spans, style.font_size);
+  layout_runs(&runs, 0.0, &ParagraphStyle::default()).width
+}
+
+/// How wide `block` is when nothing has to wrap: the longest line of
+/// each paragraph, code block or table, plus indents and padding.
+/// Rules and heading underlines take no width of their own.
+pub fn natural_width(block: &Block, style: &MarkdownStyle) -> f32 {
+  natural_width_at(block, 0.0, style)
+}
+
+fn natural_width_at(block: &Block, x: f32, style: &MarkdownStyle) -> f32 {
+  match block {
+    Block::Paragraph(spans) | Block::Heading { spans, .. } => {
+      x + unwrapped_width(spans, style)
+    }
+    Block::CodeBlock { lang, lines, .. } => {
+      let pad = style.code_block_padding;
+      let longest =
+        lines.iter().map(|l| unwrapped_width(l, style)).fold(0.0, f32::max);
+      let label = match (style.show_code_language, lang) {
+        (true, Some(lang)) => {
+          fonts::measure(FontFace::Sans, style.font_size * 0.78, lang) + 20.0
+        }
+        _ => 0.0,
+      };
+      x + (longest + pad * 2.0).max(label + pad)
+    }
+    Block::Quote(blocks) => blocks
+      .iter()
+      .map(|b| natural_width_at(b, x + style.quote_indent, style))
+      .fold(x, f32::max),
+    Block::List { start, items, .. } => {
+      let indent = match start {
+        Some(n) => {
+          let last = n + items.len() as u64;
+          let digits = last.to_string().len() as f32;
+          style.list_indent.max(digits * style.font_size * 0.6 + 12.0)
+        }
+        None => style.list_indent,
+      };
+      items
+        .iter()
+        .flat_map(|item| item.blocks.iter())
+        .map(|b| natural_width_at(b, x + indent, style))
+        .fold(x + indent, f32::max)
+    }
+    Block::Table { header, rows, .. } => {
+      let cols =
+        header.len().max(rows.iter().map(|r| r.len()).max().unwrap_or(0));
+      let mut natural = vec![0.0f32; cols];
+      for row in std::iter::once(header.as_slice())
+        .chain(rows.iter().map(|r| r.as_slice()))
+      {
+        for (c, cell) in row.iter().enumerate() {
+          natural[c] = natural[c].max(unwrapped_width(cell, style) + 20.0);
+        }
+      }
+      x + natural.iter().sum::<f32>()
+    }
+    Block::Rule => x,
+  }
+}
+
 /// Lays out `blocks` stacked vertically at `x`, `width` wide, starting at
 /// `y`. Returns the y after the last block.
 fn layout_blocks(
@@ -1309,6 +1375,8 @@ struct CachedBlock {
   block: Block,
   range: Range<usize>,
   layout: Option<(f32, BlockLayout)>,
+  /// Width without wrapping, once measured.
+  natural: Option<f32>,
 }
 
 /// Parsed and laid-out Markdown that updates incrementally.
@@ -1387,23 +1455,37 @@ impl MarkdownDocument {
       }
       let parsed = parse_ranges(&source[restart..], restart, style, hl);
       self.stats.tail_parses += 1;
-      self.blocks.extend(
-        parsed.into_iter().map(|(block, range)| CachedBlock {
-          block,
-          range,
-          layout: None,
-        }),
-      );
+      self.blocks.extend(parsed.into_iter().map(|(block, range)| {
+        CachedBlock { block, range, layout: None, natural: None }
+      }));
     } else {
       let parsed = parse_ranges(source, 0, style, hl);
       self.stats.full_parses += 1;
       self.blocks = parsed
         .into_iter()
-        .map(|(block, range)| CachedBlock { block, range, layout: None })
+        .map(|(block, range)| CachedBlock {
+          block,
+          range,
+          layout: None,
+          natural: None,
+        })
         .collect();
     }
     self.source = source.to_string();
     self.width = -1.0;
+  }
+
+  /// How wide the document is when nothing has to wrap (the widest of
+  /// its blocks' [`natural_width`]s). Cached per block, so a streaming
+  /// reply only measures its newest block again.
+  pub fn natural_width(&mut self) -> f32 {
+    let Some(style) = self.style.as_ref() else { return 0.0 };
+    let mut w = 0.0f32;
+    for b in &mut self.blocks {
+      let n = *b.natural.get_or_insert_with(|| natural_width(&b.block, style));
+      w = w.max(n);
+    }
+    w
   }
 
   /// Lays out at `width` (re-using cached block layouts) and returns the
@@ -1680,6 +1762,19 @@ impl MarkdownCache {
     doc.update(source, style, highlighter);
     doc.layout(width)
   }
+
+  /// Brings the cache up to date and returns the width the text needs
+  /// without wrapping.
+  pub fn natural_width(
+    &self,
+    source: &str,
+    style: &MarkdownStyle,
+    highlighter: &Highlighter,
+  ) -> f32 {
+    let mut doc = self.0.borrow_mut();
+    doc.update(source, style, highlighter);
+    doc.natural_width()
+  }
 }
 
 /// Action that `hit_test` reports for a link in the Markdown widget
@@ -1719,15 +1814,25 @@ pub(crate) fn render_markdown(
     None => (f32::NEG_INFINITY, f32::INFINITY),
   };
   let id = widget.id();
-  let selection = id
-    .and_then(|id| ctx.interaction.and_then(|i| i.text_selections.get(id)))
-    .copied();
   let doc = cache.0.borrow();
+  // Inside a list item, a selection spanning messages decides what is
+  // selected here; otherwise the widget's own selection does.
+  let range = match ctx.selection_scope.as_mut() {
+    Some(scope) => {
+      let part = scope.next_part;
+      scope.next_part += 1;
+      scope.range_for(part, doc.end_position())
+    }
+    None => id
+      .and_then(|id| ctx.interaction.and_then(|i| i.text_selections.get(id)))
+      .filter(|s| !s.is_empty())
+      .map(|s| (s.anchor, s.cursor)),
+  };
   doc.draw(ctx, pos, visible);
   // Shapes are drawn before all text, so the selection goes over code
   // block backgrounds and still under the glyphs.
-  if let Some(sel) = selection.filter(|s| !s.is_empty()) {
-    for r in doc.selection_rects(sel.anchor, sel.cursor) {
+  if let Some((anchor, cursor)) = range {
+    for r in doc.selection_rects(anchor, cursor) {
       paint::fill_rect(
         ctx,
         pos.x + r.x,

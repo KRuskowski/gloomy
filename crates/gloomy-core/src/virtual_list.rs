@@ -646,9 +646,47 @@ fn hash_widget(w: &Widget, h: &mut impl Hasher) {
 /// A fingerprint of everything that decides `item`'s height. Two items
 /// with the same fingerprint measure the same at the same width.
 pub fn fingerprint(item: &Widget) -> u64 {
-  let mut h = std::collections::hash_map::DefaultHasher::new();
+  let mut h = FastHasher(0);
   hash_widget(item, &mut h);
   h.finish()
+}
+
+/// A fast, non-cryptographic hasher (the multiply-rotate scheme of
+/// rustc's FxHasher) that reads eight bytes at a time. Every item of a
+/// list is fingerprinted on every layout, so long transcripts need this
+/// to be cheap; collisions only risk a missed re-measure.
+struct FastHasher(u64);
+
+impl FastHasher {
+  const K: u64 = 0x51_7c_c1_b7_27_22_0a_95;
+
+  fn add(&mut self, word: u64) {
+    self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(Self::K);
+  }
+}
+
+impl Hasher for FastHasher {
+  fn write(&mut self, bytes: &[u8]) {
+    self.add(bytes.len() as u64);
+    let mut chunks = bytes.chunks_exact(8);
+    for c in &mut chunks {
+      self.add(u64::from_le_bytes(c.try_into().expect("8 bytes")));
+    }
+    let rest = chunks.remainder();
+    if !rest.is_empty() {
+      let mut buf = [0u8; 8];
+      buf[..rest.len()].copy_from_slice(rest);
+      self.add(u64::from_le_bytes(buf));
+    }
+  }
+
+  fn write_u64(&mut self, n: u64) {
+    self.add(n);
+  }
+
+  fn finish(&self) -> u64 {
+    self.0
+  }
 }
 
 // ── Selection across items ───────────────────────────────────────────
@@ -1270,5 +1308,17 @@ mod tests {
     }
     assert!(scroll_list(&mut root, "log", -100.0));
     assert!(!scroll_list(&mut root, "nope", -100.0));
+  }
+
+  #[test]
+  fn fingerprint_follows_content() {
+    let a = Widget::markdown("hello world, a longer text than eight bytes");
+    let b = Widget::markdown("hello world, a longer text than eight bytes");
+    let c = Widget::markdown("hello world, a longer text than eight bytes!");
+    let d = Widget::markdown("hello world, a longer text than eight byteS");
+    assert_eq!(fingerprint(&a), fingerprint(&b));
+    assert_ne!(fingerprint(&a), fingerprint(&c));
+    assert_ne!(fingerprint(&a), fingerprint(&d));
+    assert_ne!(fingerprint(&block(10.0)), fingerprint(&block(11.0)));
   }
 }

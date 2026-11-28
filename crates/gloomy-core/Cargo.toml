@@ -22,6 +22,8 @@ pollster.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false }
 # System font discovery for fallback (already used by resvg).
 fontdb = "0.15"
+# Decoding color emoji bitmaps (the version image already uses).
+png = "0.18"
 arboard = { version = "3.4", optional = true, default-features = false, features = ["wayland-data-control"] }
 
 [features]

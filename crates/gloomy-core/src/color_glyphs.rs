@@ -47,6 +47,36 @@ struct Cell {
   em_box: [f32; 4],
 }
 
+/// Decodes a PNG glyph bitmap to RGBA. Uses the `png` crate directly:
+/// going through `image`'s format dispatch would link every image
+/// decoder into the binary.
+fn decode_png(data: &[u8]) -> Option<image::RgbaImage> {
+  let mut decoder = png::Decoder::new(std::io::Cursor::new(data));
+  decoder.set_transformations(png::Transformations::normalize_to_color8());
+  let mut reader = decoder.read_info().ok()?;
+  let mut buf = vec![0; reader.output_buffer_size()?];
+  let info = reader.next_frame(&mut buf).ok()?;
+  let (w, h) = (info.width, info.height);
+  let px = (w * h) as usize;
+  let rgba: Vec<u8> = match info.color_type {
+    png::ColorType::Rgba => buf[..px * 4].to_vec(),
+    png::ColorType::Rgb => buf[..px * 3]
+      .chunks_exact(3)
+      .flat_map(|p| [p[0], p[1], p[2], 255])
+      .collect(),
+    png::ColorType::GrayscaleAlpha => buf[..px * 2]
+      .chunks_exact(2)
+      .flat_map(|p| [p[0], p[0], p[0], p[1]])
+      .collect(),
+    png::ColorType::Grayscale => {
+      buf[..px].iter().flat_map(|&g| [g, g, g, 255]).collect()
+    }
+    // Palettes are expanded by `normalize_to_color8`.
+    png::ColorType::Indexed => return None,
+  };
+  image::RgbaImage::from_raw(w, h, rgba)
+}
+
 /// Draws color bitmap glyphs for one text renderer.
 pub(crate) struct ColorGlyphs {
   pipeline: wgpu::RenderPipeline,
@@ -277,11 +307,7 @@ impl ColorGlyphs {
     }
     let img = font.glyph_raster_image2(glyph.id, u16::MAX)?;
     let rgba = match img.format {
-      GlyphImageFormat::Png => {
-        image::load_from_memory_with_format(img.data, image::ImageFormat::Png)
-          .ok()?
-          .to_rgba8()
-      }
+      GlyphImageFormat::Png => decode_png(img.data)?,
       GlyphImageFormat::BitmapPremulBgra32 => {
         let (w, h) = (img.width as u32, img.height as u32);
         let mut out = image::RgbaImage::new(w, h);

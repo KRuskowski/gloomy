@@ -242,7 +242,6 @@ The repository's `rustfmt.toml` uses two-space indentation and a 79-column limit
 
 ## Known issues
 
-- An auto-sized `Row` or `Column` reports the size of its largest child as its own, not the sum of its children, so nested auto-sized containers can overlap their neighbours. Giving them a fixed `width` or `height`, or `flex`, avoids it.
 - KPI cards in a centered row are drawn offset to the right (`examples/ui/showcase.ron`).
 - Text is not clipped to its container in headless renders (`text_clipping_demo`).
 - `Divider` widgets do not appear in `divider_demo`.

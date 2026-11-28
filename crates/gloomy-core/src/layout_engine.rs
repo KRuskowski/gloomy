@@ -764,23 +764,27 @@ fn get_fixed_size(widget: &Widget) -> (f32, f32) {
               + padding * 2.0;
           }
         }
-      } else {
-        // Non-grid: max of children (existing logic).
-        if w <= 0.0 && !children.is_empty() {
-          let mut max_w = 0.0f32;
-          for child in children {
-            let (cw, _) = get_fixed_size(child);
-            max_w = max_w.max(cw);
-          }
-          w = max_w + padding * 2.0;
+      } else if !children.is_empty() {
+        // Along the main axis a row or column needs its children's
+        // sizes plus the gaps; across it, the largest child.
+        let n = children.len();
+        let gaps = (n - 1) as f32 * layout.spacing;
+        let sizes: Vec<(f32, f32)> =
+          children.iter().map(get_fixed_size).collect();
+        let sum_w = sizes.iter().map(|s| s.0).sum::<f32>() + gaps;
+        let sum_h = sizes.iter().map(|s| s.1).sum::<f32>() + gaps;
+        let max_w = sizes.iter().map(|s| s.0).fold(0.0f32, f32::max);
+        let max_h = sizes.iter().map(|s| s.1).fold(0.0f32, f32::max);
+        let (cw, ch) = match layout.direction {
+          Direction::Row => (sum_w, max_h),
+          Direction::Column => (max_w, sum_h),
+          _ => (max_w, max_h),
+        };
+        if w <= 0.0 {
+          w = cw + padding * 2.0;
         }
-        if h <= 0.0 && !children.is_empty() {
-          let mut max_h = 0.0f32;
-          for child in children {
-            let (_, ch) = get_fixed_size(child);
-            max_h = max_h.max(ch);
-          }
-          h = max_h + padding * 2.0;
+        if h <= 0.0 {
+          h = ch + padding * 2.0;
         }
       }
 
@@ -1397,6 +1401,48 @@ mod tests {
     };
     compute_layout(&mut root, 0.0, 0.0, w, h);
     root
+  }
+
+  fn sized_label(w: f32, h: f32) -> Widget {
+    let mut l = Widget::label("x");
+    if let Widget::Label { width, height, .. } = &mut l {
+      *width = w;
+      *height = h;
+    }
+    l
+  }
+
+  fn auto_box(direction: Direction, children: Vec<Widget>) -> Widget {
+    let mut c = Widget::container();
+    if let Widget::Container { layout, padding, children: ch, .. } = &mut c {
+      *layout = Layout { direction, spacing: 5.0, ..Default::default() };
+      *padding = 4.0;
+      *ch = children;
+    }
+    c
+  }
+
+  #[test]
+  fn auto_sized_columns_and_rows_add_up_their_children() {
+    let col = auto_box(
+      Direction::Column,
+      vec![sized_label(30.0, 20.0), sized_label(50.0, 20.0)],
+    );
+    // Children 20 + 5 + 20 high, 4 padding on each side; 50 wide.
+    assert_eq!(get_fixed_size(&col), (58.0, 53.0));
+    let row = auto_box(
+      Direction::Row,
+      vec![sized_label(30.0, 20.0), sized_label(50.0, 10.0)],
+    );
+    assert_eq!(get_fixed_size(&row), (93.0, 28.0));
+    // The sibling after an auto-sized column starts below all of it.
+    let root =
+      column_container(300.0, 300.0, vec![col, sized_label(10.0, 10.0)]);
+    let Widget::Container { children, .. } = &root else {
+      panic!("container")
+    };
+    let Widget::Label { y, .. } = &children[1] else { panic!("label") };
+    assert_eq!(*y, 53.0);
   }
 
   // ── Spacer flex layout behaviour ──────────────────────

@@ -32,4 +32,5 @@ All notable changes to Gloomy are listed here, newest first. Gloomy is in early 
 
 ### Fixed
 
+- Rows and columns without a fixed size now take the room of all their children together, not just of the largest one, so content nested in them no longer overlaps what comes after.
 - Email fields with the `Email` validation rule now accept valid addresses. Before, the rule's pattern was itself invalid, so every email address was reported as an error.

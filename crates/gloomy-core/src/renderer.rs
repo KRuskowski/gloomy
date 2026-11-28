@@ -155,9 +155,12 @@ impl GloomyRenderer {
 
   /// Splits the renderer into mutable references components.
 
-  /// Adds a new font to the renderer.
+  /// Adds a font under `name` for widgets and rich text that name it, in
+  /// the main and the overlay layer. Text layout measures it with its own
+  /// metrics (see `fonts::register_font`).
   pub fn add_font(&mut self, name: &str, font_bytes: &[u8]) {
     self.text.add_font(name, font_bytes);
+    self.overlay_text.add_font(name, font_bytes);
   }
 
   /// Draws text at the specified position with an optional font.

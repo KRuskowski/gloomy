@@ -25,8 +25,16 @@ pub struct TextStyle {
 }
 
 impl TextStyle {
-  /// The embedded font face for this style's family and flags.
+  /// The font face for this style's family and flags: a font registered
+  /// under `font_family` (`fonts::register_font`, `add_font`), otherwise
+  /// the embedded face matching the flags.
   pub fn face(&self) -> crate::fonts::FontFace {
+    use crate::fonts::FontFace;
+    if let Some(family) = self.font_family.as_deref() {
+      if let custom @ FontFace::Custom(_) = FontFace::from_name(Some(family)) {
+        return custom;
+      }
+    }
     let mono = self.monospace
       || matches!(
         self.font_family.as_deref(),

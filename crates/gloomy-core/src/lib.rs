@@ -10,6 +10,7 @@
 //! - GPU context management
 
 pub mod clipboard;
+mod color_glyphs;
 pub mod container;
 pub mod cursor;
 pub mod data_source;

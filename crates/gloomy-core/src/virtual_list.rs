@@ -849,6 +849,27 @@ pub(crate) fn selectable_at(
   })
 }
 
+/// The Markdown widget of a list message under `pos`, with the window
+/// position of its top-left corner.
+pub(crate) fn markdown_in_list_at<'a>(
+  root: &'a Widget,
+  interaction: &InteractionState,
+  pos: Vec2,
+) -> Option<(&'a Widget, Vec2)> {
+  let (list, origin) = list_at(root, interaction, pos)?;
+  let Widget::VirtualList { items, state, .. } = list else { return None };
+  state.visible_range().find_map(|i| {
+    let item = items.get(i)?;
+    parts_with_origin(item, origin, interaction).into_iter().find(|(md, p)| {
+      let b = md.bounds();
+      pos.x >= p.x
+        && pos.y >= p.y
+        && pos.x <= p.x + b.width
+        && pos.y <= p.y + b.height
+    })
+  })
+}
+
 /// The text position in `list` (top-left at `origin`) nearest to `pos`.
 /// Points above or below the viewport map to the nearest visible item.
 fn list_pos_at(

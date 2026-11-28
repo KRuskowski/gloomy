@@ -1707,6 +1707,25 @@ impl MarkdownDocument {
     None
   }
 
+  /// The code of the code block at `point` (relative to the document
+  /// origin), for a "copy code" command. Only top-level code blocks
+  /// count, not ones inside lists or quotes.
+  pub fn code_block_at(&self, point: Vec2) -> Option<&str> {
+    let spacing = self.style.as_ref().map(|s| s.block_spacing).unwrap_or(0.0);
+    let mut y = 0.0;
+    for b in &self.blocks {
+      let Some((_, l)) = &b.layout else { continue };
+      if point.y >= y && point.y <= y + l.height {
+        return match &b.block {
+          Block::CodeBlock { code, .. } => Some(code.as_str()),
+          _ => None,
+        };
+      }
+      y += l.height + spacing;
+    }
+    None
+  }
+
   /// The whole document as plain text (what "copy" should put on the
   /// clipboard), blocks separated by blank lines.
   pub fn plain_text(&self) -> String {

@@ -908,6 +908,132 @@ fn markdown_key(
   }
 }
 
+// ── Context menu ─────────────────────────────────────────────────────
+
+/// Context menu action: copy the selection.
+pub const COPY_ACTION: &str = "text:copy";
+/// Context menu action: select all text of the widget.
+pub const SELECT_ALL_ACTION: &str = "text:select_all";
+/// Context menu action: copy the code block under the pointer.
+pub const COPY_CODE_ACTION: &str = "text:copy_code";
+
+/// The Markdown widget under `pos` (a message in a list, or a widget
+/// with an id) and the window position of its top-left corner.
+fn markdown_under<'a>(
+  root: &'a Widget,
+  interaction: &InteractionState,
+  pos: Vec2,
+) -> Option<(&'a Widget, Vec2)> {
+  crate::virtual_list::markdown_in_list_at(root, interaction, pos).or_else(
+    || {
+      markdown_at(root, interaction, pos).map(|(w, _, local)| (w, pos - local))
+    },
+  )
+}
+
+/// The code of the code block under `pos`, if any.
+pub fn code_block_at(
+  root: &Widget,
+  interaction: &InteractionState,
+  pos: Vec2,
+) -> Option<String> {
+  let (w, origin) = markdown_under(root, interaction, pos)?;
+  let Widget::Markdown { cache, .. } = w else { return None };
+  let doc = cache.0.borrow();
+  doc.code_block_at(pos - origin).map(str::to_string)
+}
+
+/// Prepares a right-click menu at `pos`: focuses the text field,
+/// transcript or Markdown widget under the pointer (keeping its
+/// selection if it already had focus) and returns the entries that
+/// apply: "Copy" when something is selected, "Select all", and "Copy
+/// code block" over a code block. Empty when there is no text under the
+/// pointer. Show them with `overlay::ContextMenu` and run the chosen
+/// one with [`handle_context_action`].
+pub fn context_menu_at(
+  root: &Widget,
+  interaction: &mut InteractionState,
+  pos: Vec2,
+) -> Vec<crate::overlay::MenuItem> {
+  use crate::overlay::MenuItem;
+  let copy = || MenuItem::new("Copy", COPY_ACTION);
+  let select_all = || MenuItem::new("Select all", SELECT_ALL_ACTION);
+  let mut items = Vec::new();
+  if let Some((id, _)) = field_at(root, interaction, pos) {
+    if interaction.focused_id.as_deref() != Some(id.as_str()) {
+      interaction.focused_id = Some(id.clone());
+    }
+    interaction.text_selections.clear();
+    interaction.list_selections.clear();
+    let selected = interaction
+      .text_edits
+      .get(&id)
+      .and_then(|s| s.editor.selection())
+      .is_some_and(|(a, b)| a != b);
+    if selected {
+      items.push(copy());
+    }
+    items.push(select_all());
+    return items;
+  }
+  if let Some((Widget::VirtualList { id, .. }, _)) =
+    crate::virtual_list::list_at(root, interaction, pos)
+  {
+    interaction.focused_id = Some(id.clone());
+    interaction.text_selections.clear();
+    interaction.list_selections.retain(|k, _| k == id);
+    if interaction.list_selections.get(id).is_some_and(|s| !s.is_empty()) {
+      items.push(copy());
+    }
+    items.push(select_all());
+  } else if let Some((_, id, _)) = markdown_at(root, interaction, pos) {
+    interaction.focused_id = Some(id.clone());
+    interaction.list_selections.clear();
+    interaction.text_selections.retain(|k, _| *k == id);
+    // An entry makes key presses (Ctrl+A, Ctrl+C) reach the widget.
+    let sel = interaction.text_selections.entry(id).or_default();
+    if !sel.is_empty() {
+      items.push(copy());
+    }
+    items.push(select_all());
+  } else {
+    return items;
+  }
+  if code_block_at(root, interaction, pos).is_some() {
+    items.push(MenuItem::new("Copy code block", COPY_CODE_ACTION));
+  }
+  items
+}
+
+/// Runs a context menu entry from [`context_menu_at`]. `pos` is where
+/// the menu was opened. Returns whether `action` was one of them.
+pub fn handle_context_action(
+  root: &mut Widget,
+  interaction: &mut InteractionState,
+  action: &str,
+  pos: Vec2,
+  clipboard: &mut dyn Clipboard,
+) -> bool {
+  let key = |c| InputEvent::key(Key::char(c), Modifiers::COMMAND);
+  match action {
+    COPY_ACTION => {
+      handle_input_event(root, interaction, &key('c'), clipboard);
+      true
+    }
+    SELECT_ALL_ACTION => {
+      handle_input_event(root, interaction, &key('a'), clipboard);
+      true
+    }
+    COPY_CODE_ACTION => {
+      if let Some(code) = code_block_at(root, interaction, pos) {
+        clipboard.set_text(&code);
+      }
+      true
+    }
+    _ => false,
+  }
+}
+
 /// Scrolls whatever is under `pos`: a text area with overflowing text, a
 /// `VirtualList`, or a scrollable container (innermost first). `delta` is
 /// in logical pixels, positive to scroll content down (towards the end).

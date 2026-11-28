@@ -299,3 +299,66 @@ fn test_spacer_size_preserved_with_stretch_align() {
     panic!("root is not a container");
   }
 }
+
+fn column_of(children: Vec<Widget>) -> Widget {
+  let mut c = Widget::container();
+  if let Widget::Container { layout, children: ch, .. } = &mut c {
+    *layout = Layout {
+      direction: Direction::Column,
+      align_items: Align::Stretch,
+      ..Default::default()
+    };
+    *ch = children;
+  }
+  c
+}
+
+fn sized(h: f32) -> Widget {
+  let mut c = Widget::container();
+  if let Widget::Container { height, .. } = &mut c {
+    *height = Some(h);
+  }
+  c
+}
+
+#[test]
+fn content_changes_relayout_without_mark_dirty() {
+  // A nested column whose content grows between two layouts, as when a
+  // message is appended. Nothing calls `mark_dirty`.
+  let inner = column_of(vec![sized(30.0)]);
+  let footer = sized(20.0);
+  let mut root = column_of(vec![inner, footer]);
+  if let Widget::Container { bounds, .. } = &mut root {
+    bounds.width = 400.0;
+    bounds.height = 300.0;
+  }
+  compute_layout(&mut root, 0.0, 0.0, 400.0, 300.0);
+  let Widget::Container { children, .. } = &mut root else { panic!() };
+  assert_eq!(children[1].bounds().y, 30.0);
+  // Grow the nested column by a second block.
+  if let Widget::Container { children: inner, .. } = &mut children[0] {
+    inner.push(sized(50.0));
+  }
+  compute_layout(&mut root, 0.0, 0.0, 400.0, 300.0);
+  let Widget::Container { children, .. } = &root else { panic!() };
+  let Widget::Container { children: inner, .. } = &children[0] else {
+    panic!()
+  };
+  assert_eq!(inner[1].bounds().y, 30.0, "new child is laid out");
+  assert_eq!(inner[1].bounds().width, 400.0);
+  // A child that changes size moves its siblings.
+  let mut root = root;
+  if let Widget::Container { children, .. } = &mut root {
+    if let Widget::Container { children: inner, .. } = &mut children[0] {
+      if let Widget::Container { height, .. } = &mut inner[0] {
+        *height = Some(60.0);
+      }
+    }
+  }
+  compute_layout(&mut root, 0.0, 0.0, 400.0, 300.0);
+  let Widget::Container { children, .. } = &root else { panic!() };
+  let Widget::Container { children: inner, .. } = &children[0] else {
+    panic!()
+  };
+  assert_eq!(inner[1].bounds().y, 60.0, "sibling follows the resize");
+}

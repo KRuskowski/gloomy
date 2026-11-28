@@ -12,29 +12,12 @@ pub fn compute_layout(
   _parent_height: f32,
 ) {
   match widget {
-    Widget::Container {
-      bounds,
-      layout,
-      padding,
-      children,
-      layout_cache,
-      ..
-    } => {
-      // --- LAYOUT CACHING START ---
-      // Check if we can skip layout calculation
-      if let Some(cache) = layout_cache {
-        if cache.valid
-          && (cache.input_width - _parent_width).abs() < 0.001
-          && (cache.input_height - _parent_height).abs() < 0.001
-          && (cache.parent_x - _parent_x).abs() < 0.001
-          && (cache.parent_y - _parent_y).abs() < 0.001
-        {
-          // Cache Hit! Restore bounds and skip recursion.
-          *bounds = cache.result_bounds;
-          return;
-        }
-      }
-      // --- LAYOUT CACHING END ---
+    Widget::Container { bounds, layout, padding, children, .. } => {
+      // Containers are always laid out again. They used to skip layout
+      // when their own size was unchanged, which missed changes inside
+      // (a new message, growing text) unless the application called
+      // `mark_dirty` first. Laying out is cheap next to drawing: wrapped
+      // text keeps its own caches (Markdown, VirtualList heights).
 
       // Effective content area
       let content_width = (bounds.width - *padding * 2.0).max(0.0);
@@ -471,16 +454,6 @@ pub fn compute_layout(
           }
         }
       }
-
-      // --- LAYOUT CACHING UPDATE ---
-      *layout_cache = Some(Box::new(crate::widget::LayoutCache {
-        input_width: _parent_width,
-        input_height: _parent_height,
-        parent_x: _parent_x,
-        parent_y: _parent_y,
-        result_bounds: *bounds,
-        valid: true,
-      }));
     }
     Widget::Tab {
       bounds,

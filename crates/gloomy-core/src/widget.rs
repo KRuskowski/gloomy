@@ -1084,8 +1084,12 @@ impl Widget {
     }
   }
 
-  /// Explicitly invalidates the layout cache for this widget and its subtree.
-  /// Should be called whenever the widget structure or style changes.
+  /// Clears cached layout and render data of this widget and its
+  /// subtree.
+  ///
+  /// No longer needed before `compute_layout`: containers are laid out
+  /// again on every call, so content changes are always picked up. The
+  /// method is kept so existing code compiles; calling it is harmless.
   pub fn mark_dirty(&mut self) {
     if let Widget::Container { layout_cache, render_cache, children, .. } =
       self

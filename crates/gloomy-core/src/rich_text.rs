@@ -243,9 +243,10 @@ impl MarkupParser {
     self.expect('>')?;
 
     let tag_type = match tag_name.to_lowercase().as_str() {
-      "color" => TagType::Color,
-      "size" => TagType::Size,
-      "font" => TagType::Font,
+      // The short names are the ones docs/rich_text.md lists.
+      "color" | "c" => TagType::Color,
+      "size" | "s" => TagType::Size,
+      "font" | "f" => TagType::Font,
       "bold" | "b" => TagType::Bold,
       "italic" | "i" => TagType::Italic,
       "underline" | "u" => TagType::Underline,
@@ -529,6 +530,17 @@ mod tests {
     assert_eq!(rt.spans.len(), 1);
     assert_eq!(rt.spans[0].text, "Red");
     assert_eq!(rt.spans[0].style.color, (1.0, 0.0, 0.0, 1.0));
+  }
+
+  #[test]
+  fn short_tag_names_work_like_the_long_ones() {
+    let rt = RichText::parse(
+      "<c=\"#00FF00\">G</c><s=\"20\">big</s>",
+      TextStyle::default(),
+    );
+    assert_eq!(rt.spans.len(), 2, "{:?}", rt.spans);
+    assert_eq!(rt.spans[0].style.color, (0.0, 1.0, 0.0, 1.0));
+    assert_eq!(rt.spans[1].style.font_size, Some(20.0));
   }
 
   #[test]

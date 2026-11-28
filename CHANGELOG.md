@@ -32,5 +32,6 @@ All notable changes to Gloomy are listed here, newest first. Gloomy is in early 
 
 ### Fixed
 
+- The short tag names in rich text that the documentation promises, `<c="#hex">`, `<s="20">` and `<f="name">`, now work. Before, text using them was shown with its tags instead of in color.
 - Rows and columns without a fixed size now take the room of all their children together, not just of the largest one, so content nested in them no longer overlaps what comes after.
 - Email fields with the `Email` validation rule now accept valid addresses. Before, the rule's pattern was itself invalid, so every email address was reported as an error.

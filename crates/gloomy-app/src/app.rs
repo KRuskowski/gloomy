@@ -1,16 +1,31 @@
 //! Application struct managing the event loop and windows.
 
+use crate::schedule::Waker;
 use crate::GloomyWindow;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Instant;
 use winit::event::{ElementState, Event, MouseButton, WindowEvent};
-use winit::event_loop::EventLoop;
+use winit::event_loop::{ControlFlow, EventLoop, EventLoopBuilder};
 use winit::window::{Icon, WindowBuilder, WindowId};
+
+/// Events sent to the event loop from other threads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppEvent {
+  /// A [`Waker`] was woken: redraw every window.
+  Wake,
+}
 
 /// Context passed to the draw callback with GPU resources.
 pub struct DrawContext<'a> {
   pub device: &'a wgpu::Device,
   pub queue: &'a wgpu::Queue,
+  /// When this frame started.
+  pub now: Instant,
+  /// Seconds since this window's previous frame (0 for the first one).
+  /// Frames are only drawn when something changed, so this can be
+  /// long; clamp it before feeding animations.
+  pub dt: f32,
 }
 
 /// Callback for drawing a window frame.
@@ -44,6 +59,10 @@ pub type ModifiersChangedFn =
 /// text. Convert with `gloomy_core::input::InputEvent::from_winit_ime`.
 pub type ImeFn = Box<dyn FnMut(&mut GloomyWindow, winit::event::Ime)>;
 
+/// Callback run on the event loop thread, once per window, after a
+/// [`Waker`] woke the loop.
+pub type WakeFn = Box<dyn FnMut(&mut GloomyWindow)>;
+
 /// A gloomy application managing multiple windows.
 pub struct GloomyApp {
   draw_fn: Option<DrawFn>,
@@ -53,11 +72,13 @@ pub struct GloomyApp {
   scroll_fn: Option<ScrollFn>,
   modifiers_changed_fn: Option<ModifiersChangedFn>,
   ime_fn: Option<ImeFn>,
+  wake_fn: Option<WakeFn>,
   width: u32,
   height: u32,
   title: String,
   icon: Option<WindowIcon>,
   app_id: Option<String>,
+  event_loop: Option<EventLoop<AppEvent>>,
 }
 
 /// A window icon as RGBA pixels.
@@ -75,6 +96,7 @@ struct AppState {
   device: wgpu::Device,
   queue: wgpu::Queue,
   windows: HashMap<winit::window::WindowId, GloomyWindow>,
+  last_frame: HashMap<winit::window::WindowId, Instant>,
 }
 
 impl GloomyApp {
@@ -88,11 +110,13 @@ impl GloomyApp {
       scroll_fn: None,
       modifiers_changed_fn: None,
       ime_fn: None,
+      wake_fn: None,
       width: 800,
       height: 600,
       title: "Gloomy".to_string(),
       icon: None,
       app_id: None,
+      event_loop: None,
     }
   }
 
@@ -142,6 +166,56 @@ impl GloomyApp {
       builder = WindowBuilderExtWayland::with_name(builder, id, id);
     }
     builder
+  }
+
+  /// Returns a [`Waker`] that wakes this application's event loop from
+  /// any thread and redraws its windows, for example when a message
+  /// arrives over a socket:
+  ///
+  /// ```no_run
+  /// # fn main() -> anyhow::Result<()> {
+  /// let mut app = gloomy_app::GloomyApp::new();
+  /// let waker = app.waker()?;
+  /// std::thread::spawn(move || {
+  ///   // ... receive a message, store it where the draw callback
+  ///   // finds it ...
+  ///   waker.wake();
+  /// });
+  /// app.on_draw(|_win, _ctx| { /* show new messages */ }).run()
+  /// # }
+  /// ```
+  ///
+  /// Windows only redraw when something happens (input, a wakeup, a
+  /// timer set with `GloomyWindow::redraw_at`, or
+  /// `GloomyWindow::request_redraw`), so a waker is how background work
+  /// gets on screen. Creates the event loop if needed; call it on the
+  /// main thread.
+  pub fn waker(&mut self) -> anyhow::Result<Waker> {
+    let proxy = self.event_loop()?.create_proxy();
+    let proxy = std::sync::Mutex::new(proxy);
+    Ok(Waker::from_fn(move || {
+      if let Ok(p) = proxy.lock() {
+        let _ = p.send_event(AppEvent::Wake);
+      }
+    }))
+  }
+
+  /// Sets a callback run on the event loop thread, once per window,
+  /// when a [`Waker`] woke the loop (before the windows redraw).
+  pub fn on_wake<F>(mut self, f: F) -> Self
+  where
+    F: FnMut(&mut GloomyWindow) + 'static,
+  {
+    self.wake_fn = Some(Box::new(f));
+    self
+  }
+
+  fn event_loop(&mut self) -> anyhow::Result<&EventLoop<AppEvent>> {
+    if self.event_loop.is_none() {
+      self.event_loop =
+        Some(EventLoopBuilder::<AppEvent>::with_user_event().build()?);
+    }
+    Ok(self.event_loop.as_ref().expect("event loop"))
   }
 
   /// Sets the initial window title.
@@ -231,8 +305,14 @@ impl GloomyApp {
   }
 
   /// Runs the application event loop.
+  ///
+  /// A window draws a frame only when there is a reason: input, a
+  /// wakeup from a [`Waker`], a timer (`GloomyWindow::redraw_at`), or
+  /// a request for the next frame (`GloomyWindow::request_redraw`).
+  /// Otherwise the loop sleeps.
   pub fn run(mut self) -> anyhow::Result<()> {
-    let event_loop = EventLoop::new()?;
+    self.event_loop()?;
+    let event_loop = self.event_loop.take().expect("event loop");
 
     // Create initial window
     let window = Arc::new(self.window_builder().build(&event_loop)?);
@@ -274,6 +354,7 @@ impl GloomyApp {
       device,
       queue,
       windows: HashMap::new(),
+      last_frame: HashMap::new(),
     };
 
     let window_id = gloomy_window.id();
@@ -284,10 +365,30 @@ impl GloomyApp {
       Event::WindowEvent { window_id, event } => {
         self.handle_window_event(&mut state, window_id, event, elwt);
       }
-      Event::AboutToWait => {
-        for win in state.windows.values() {
-          win.window.request_redraw();
+      Event::UserEvent(AppEvent::Wake) => {
+        for win in state.windows.values_mut() {
+          if let Some(cb) = self.wake_fn.as_mut() {
+            cb(win);
+          }
+          win.scheduler.request_redraw();
         }
+      }
+      Event::AboutToWait => {
+        let now = Instant::now();
+        let mut wake_at: Option<Instant> = None;
+        for win in state.windows.values_mut() {
+          let wake = win.scheduler.poll(now);
+          if wake.redraw {
+            win.window.request_redraw();
+          }
+          if let Some(t) = wake.wake_at {
+            wake_at = Some(wake_at.map_or(t, |w| w.min(t)));
+          }
+        }
+        elwt.set_control_flow(match wake_at {
+          Some(t) => ControlFlow::WaitUntil(t),
+          None => ControlFlow::Wait,
+        });
       }
       _ => {}
     })?;
@@ -300,8 +401,14 @@ impl GloomyApp {
     state: &mut AppState,
     window_id: WindowId,
     event: WindowEvent,
-    elwt: &winit::event_loop::EventLoopWindowTarget<()>,
+    elwt: &winit::event_loop::EventLoopWindowTarget<AppEvent>,
   ) {
+    // Anything but a redraw can change what the window shows.
+    if !matches!(event, WindowEvent::RedrawRequested) {
+      if let Some(win) = state.windows.get_mut(&window_id) {
+        win.scheduler.request_redraw();
+      }
+    }
     match event {
       WindowEvent::CloseRequested => {
         state.windows.remove(&window_id);
@@ -353,9 +460,20 @@ impl GloomyApp {
 
       WindowEvent::RedrawRequested => {
         if let Some(win) = state.windows.get_mut(&window_id) {
+          let now = Instant::now();
+          win.scheduler.begin_frame(now);
+          let dt = state
+            .last_frame
+            .insert(window_id, now)
+            .map(|t| now.duration_since(t).as_secs_f32())
+            .unwrap_or(0.0);
           if let Some(draw_fn) = self.draw_fn.as_mut() {
-            let ctx =
-              DrawContext { device: &state.device, queue: &state.queue };
+            let ctx = DrawContext {
+              device: &state.device,
+              queue: &state.queue,
+              now,
+              dt,
+            };
             draw_fn(win, &ctx);
           }
 

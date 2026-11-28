@@ -524,6 +524,11 @@ pub fn handle_input_event(
   if interaction.text_selections.contains_key(&id) {
     return markdown_key(root, interaction, event, clipboard);
   }
+  if let Some(used) =
+    crate::virtual_list::list_key(root, interaction, &id, event, clipboard)
+  {
+    return used;
+  }
   let Some(widget) = find_field_mut(root, &id) else { return false };
   let Some(info) = field_info(widget) else { return false };
   let value = field_value_mut(widget).expect("field has a value");
@@ -539,6 +544,7 @@ pub fn handle_input_event(
   if let InputEvent::Key { key: Key::Enter, mods, .. } = event {
     if info.submit.submits(*mods) {
       let text = state.editor.text().to_string();
+      interaction.reset_caret_blink();
       interaction
         .text_events
         .push(TextEvent::Submitted { id: id.clone(), text });
@@ -587,6 +593,9 @@ pub fn handle_input_event(
     let state = interaction.text_edits.get_mut(&id).expect("state");
     scroll_to_caret(state, &info);
   }
+  if result.handled {
+    interaction.reset_caret_blink();
+  }
   result.handled
 }
 
@@ -603,9 +612,16 @@ pub fn handle_pointer_event(
   match event {
     PointerEvent::Down { pos, mods, time_ms } => {
       let Some((id, origin)) = field_at(root, interaction, pos) else {
+        if let Some(used) =
+          crate::virtual_list::list_pointer(root, interaction, event)
+        {
+          return used;
+        }
+        interaction.list_selections.clear();
         return markdown_pointer(root, interaction, event);
       };
       interaction.text_selections.clear();
+      interaction.list_selections.clear();
       let Some(widget) = find_field(root, &id) else { return false };
       let Some(info) = field_info(widget) else { return false };
       let value = field_value(widget);
@@ -637,6 +653,7 @@ pub fn handle_pointer_event(
         _ => state.editor.set_cursor(offset, mods.shift),
       }
       state.dragging = state.click_count == 1;
+      interaction.reset_caret_blink();
       true
     }
     PointerEvent::Move { pos } => {
@@ -646,6 +663,11 @@ pub fn handle_pointer_event(
         .find(|(_, s)| s.dragging)
         .map(|(k, _)| k.clone())
       else {
+        if let Some(used) =
+          crate::virtual_list::list_pointer(root, interaction, event)
+        {
+          return used;
+        }
         return markdown_pointer(root, interaction, event);
       };
       let Some((origin, _)) = field_rect(root, interaction, &id) else {
@@ -658,10 +680,13 @@ pub fn handle_pointer_event(
       let offset = offset_at_point(state, &info, origin, pos);
       state.editor.set_cursor(offset, true);
       scroll_to_caret(state, &info);
+      interaction.reset_caret_blink();
       true
     }
     PointerEvent::Up { .. } => {
       let mut any = markdown_pointer(root, interaction, event);
+      any |= crate::virtual_list::list_pointer(root, interaction, event)
+        .unwrap_or(false);
       for s in interaction.text_edits.values_mut() {
         any |= s.dragging;
         s.dragging = false;
@@ -742,6 +767,18 @@ fn markdown_at<'a>(
     true
   });
   out
+}
+
+/// Whether `pos` is over text that can be selected with the mouse: a
+/// `Markdown` widget with an id, or a Markdown message in a
+/// `VirtualList`.
+pub fn selectable_text_at(
+  root: &Widget,
+  interaction: &InteractionState,
+  pos: Vec2,
+) -> bool {
+  markdown_at(root, interaction, pos).is_some()
+    || crate::virtual_list::selectable_at(root, interaction, pos)
 }
 
 fn find_by_id<'a>(
@@ -867,6 +904,132 @@ fn markdown_key(
       true
     }
     Key::Escape => interaction.text_selections.remove(&id).is_some(),
+    _ => false,
+  }
+}
+
+// ── Context menu ─────────────────────────────────────────────────────
+
+/// Context menu action: copy the selection.
+pub const COPY_ACTION: &str = "text:copy";
+/// Context menu action: select all text of the widget.
+pub const SELECT_ALL_ACTION: &str = "text:select_all";
+/// Context menu action: copy the code block under the pointer.
+pub const COPY_CODE_ACTION: &str = "text:copy_code";
+
+/// The Markdown widget under `pos` (a message in a list, or a widget
+/// with an id) and the window position of its top-left corner.
+fn markdown_under<'a>(
+  root: &'a Widget,
+  interaction: &InteractionState,
+  pos: Vec2,
+) -> Option<(&'a Widget, Vec2)> {
+  crate::virtual_list::markdown_in_list_at(root, interaction, pos).or_else(
+    || {
+      markdown_at(root, interaction, pos).map(|(w, _, local)| (w, pos - local))
+    },
+  )
+}
+
+/// The code of the code block under `pos`, if any.
+pub fn code_block_at(
+  root: &Widget,
+  interaction: &InteractionState,
+  pos: Vec2,
+) -> Option<String> {
+  let (w, origin) = markdown_under(root, interaction, pos)?;
+  let Widget::Markdown { cache, .. } = w else { return None };
+  let doc = cache.0.borrow();
+  doc.code_block_at(pos - origin).map(str::to_string)
+}
+
+/// Prepares a right-click menu at `pos`: focuses the text field,
+/// transcript or Markdown widget under the pointer (keeping its
+/// selection if it already had focus) and returns the entries that
+/// apply: "Copy" when something is selected, "Select all", and "Copy
+/// code block" over a code block. Empty when there is no text under the
+/// pointer. Show them with `overlay::ContextMenu` and run the chosen
+/// one with [`handle_context_action`].
+pub fn context_menu_at(
+  root: &Widget,
+  interaction: &mut InteractionState,
+  pos: Vec2,
+) -> Vec<crate::overlay::MenuItem> {
+  use crate::overlay::MenuItem;
+  let copy = || MenuItem::new("Copy", COPY_ACTION);
+  let select_all = || MenuItem::new("Select all", SELECT_ALL_ACTION);
+  let mut items = Vec::new();
+  if let Some((id, _)) = field_at(root, interaction, pos) {
+    if interaction.focused_id.as_deref() != Some(id.as_str()) {
+      interaction.focused_id = Some(id.clone());
+    }
+    interaction.text_selections.clear();
+    interaction.list_selections.clear();
+    let selected = interaction
+      .text_edits
+      .get(&id)
+      .and_then(|s| s.editor.selection())
+      .is_some_and(|(a, b)| a != b);
+    if selected {
+      items.push(copy());
+    }
+    items.push(select_all());
+    return items;
+  }
+  if let Some((Widget::VirtualList { id, .. }, _)) =
+    crate::virtual_list::list_at(root, interaction, pos)
+  {
+    interaction.focused_id = Some(id.clone());
+    interaction.text_selections.clear();
+    interaction.list_selections.retain(|k, _| k == id);
+    if interaction.list_selections.get(id).is_some_and(|s| !s.is_empty()) {
+      items.push(copy());
+    }
+    items.push(select_all());
+  } else if let Some((_, id, _)) = markdown_at(root, interaction, pos) {
+    interaction.focused_id = Some(id.clone());
+    interaction.list_selections.clear();
+    interaction.text_selections.retain(|k, _| *k == id);
+    // An entry makes key presses (Ctrl+A, Ctrl+C) reach the widget.
+    let sel = interaction.text_selections.entry(id).or_default();
+    if !sel.is_empty() {
+      items.push(copy());
+    }
+    items.push(select_all());
+  } else {
+    return items;
+  }
+  if code_block_at(root, interaction, pos).is_some() {
+    items.push(MenuItem::new("Copy code block", COPY_CODE_ACTION));
+  }
+  items
+}
+
+/// Runs a context menu entry from [`context_menu_at`]. `pos` is where
+/// the menu was opened. Returns whether `action` was one of them.
+pub fn handle_context_action(
+  root: &mut Widget,
+  interaction: &mut InteractionState,
+  action: &str,
+  pos: Vec2,
+  clipboard: &mut dyn Clipboard,
+) -> bool {
+  let key = |c| InputEvent::key(Key::char(c), Modifiers::COMMAND);
+  match action {
+    COPY_ACTION => {
+      handle_input_event(root, interaction, &key('c'), clipboard);
+      true
+    }
+    SELECT_ALL_ACTION => {
+      handle_input_event(root, interaction, &key('a'), clipboard);
+      true
+    }
+    COPY_CODE_ACTION => {
+      if let Some(code) = code_block_at(root, interaction, pos) {
+        clipboard.set_text(&code);
+      }
+      true
+    }
     _ => false,
   }
 }
@@ -1070,7 +1233,11 @@ fn draw_field_text(
       paint::fill_rect(ctx, origin.x + r.x, y, r.width, 1.5, colors.text, 0.0);
     }
   }
-  if focused {
+  let caret_on = ctx
+    .interaction
+    .map(|i| i.caret_visible_at(std::time::Instant::now()))
+    .unwrap_or(true);
+  if focused && caret_on {
     let (line, x) = layout.caret(&runs, d.cursor);
     let l = &layout.lines[line];
     let top = origin.y + l.baseline - m.ascent;
@@ -1202,6 +1369,38 @@ pub(crate) fn render_text_input(widget: &Widget, ctx: &mut RenderContext) {
   );
   let colors = input_colors(style);
   draw_field_text(ctx, &d, placeholder, &info, &colors, origin, clip, focused);
+}
+
+/// Where the caret of the focused text field is, in window coordinates
+/// (top-left and size, logical pixels), or `None` when no text field
+/// has focus. Pass it to the window's input method so the candidate
+/// window of CJK input opens at the caret
+/// (`GloomyWindow::update_text_input` does this).
+pub fn ime_cursor_area(
+  root: &Widget,
+  interaction: &InteractionState,
+) -> Option<(Vec2, Vec2)> {
+  let id = interaction.focused_id.as_deref()?;
+  let widget = find_field(root, id)?;
+  let info = field_info(widget)?;
+  let (pos, size) = field_rect(root, interaction, id)?;
+  let value = field_value(widget);
+  let d = display_for(value, interaction.text_edits.get(id));
+  let layout = info.layout(&d.text);
+  let origin = if info.multiline {
+    let max_scroll = (layout.height - info.inner_height()).max(0.0);
+    let scroll = d.scroll.y.clamp(0.0, max_scroll);
+    pos + Vec2::new(info.padding, info.padding - scroll)
+  } else {
+    let top = (size.y - layout.height) * 0.5;
+    pos + Vec2::new(info.padding - d.scroll.x, top)
+  };
+  let runs = [Run::new(&d.text, info.face, info.font_size)];
+  let (line, x) = layout.caret(&runs, d.cursor);
+  let m = fonts::line_metrics(info.face, info.font_size);
+  let l = &layout.lines[line];
+  let top = origin.y + l.baseline - m.ascent;
+  Some((Vec2::new(origin.x + x, top), Vec2::new(1.0, m.ascent + m.descent)))
 }
 
 fn input_colors(style: &TextInputStyle) -> FieldColors {

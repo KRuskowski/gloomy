@@ -39,7 +39,11 @@ TextArea(id: "composer", placeholder: "Message", max_lines: 10, submit: CtrlEnte
 | `width` / `height` | `None` | Fixed size; otherwise the layout decides the width and the line count the height. |
 | `style` | dark defaults | `TextAreaStyle`: idle/focused box, text, placeholder, cursor, selection and scrollbar colors, padding, line height. `TextAreaStyle::from_theme` derives one from a `Theme`. |
 
-Inside a `Column` with `align_items: Stretch`, or as a flexible child of a `Row`, the text area wraps at the width it is given and its parent grows with it. Call `ui.mark_dirty()` before `compute_layout` after the text changed so cached container layouts are recomputed (the headless driver does this for you).
+Inside a `Column` with `align_items: Stretch`, or as a flexible child of a `Row`, the text area wraps at the width it is given and its parent grows with it. `compute_layout` picks up text changes on its own; calling `ui.mark_dirty()` first is no longer needed (it is still accepted).
+
+## Caret and input method
+
+The caret is solid while typing and for half a second after the last key press, then blinks; after ten seconds without input it stays on. Settings are in `InteractionState::caret`; `interaction.next_caret_change(now)` tells a window when to draw the next blink, see [the event loop](../app_loop.md). `text_area::ime_cursor_area(&ui, &interaction)` returns the caret rectangle of the focused field so the input method's candidate window can open next to it (`GloomyWindow::update_text_input` does this).
 
 ## State and events
 
@@ -104,7 +108,7 @@ The older `handle_keyboard_event(root, interaction, key_event)` still works and 
 
 On macOS, Command takes the place of Ctrl for shortcuts.
 
-Mouse: click places the cursor, Shift+click extends the selection, double-click selects a word, triple-click the whole line, and dragging selects.
+Mouse: click places the cursor, Shift+click extends the selection, double-click selects a word, triple-click the whole line, and dragging selects. A right-click menu with Copy and Select all comes from `text_area::context_menu_at` (see [overlays](../overlays.md#context-menu)).
 
 ## Clipboard
 

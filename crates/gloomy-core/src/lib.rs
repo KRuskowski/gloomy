@@ -10,7 +10,9 @@
 //! - GPU context management
 
 pub mod clipboard;
+mod color_glyphs;
 pub mod container;
+pub mod cursor;
 pub mod data_source;
 pub mod datagrid;
 pub mod fonts;
@@ -22,6 +24,7 @@ pub mod key_chord;
 pub mod kpi;
 pub mod layout;
 pub mod layout_engine;
+pub mod links;
 pub mod markdown;
 pub mod overlay;
 pub mod paint;

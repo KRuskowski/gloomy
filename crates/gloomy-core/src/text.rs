@@ -2,7 +2,7 @@ use glam::{Vec2, Vec4};
 use std::collections::HashMap;
 use wgpu_text::glyph_brush::ab_glyph::{Font, FontArc, ScaleFont};
 use wgpu_text::{
-  glyph_brush::{FontId, HorizontalAlign, Section, Text},
+  glyph_brush::{FontId, HorizontalAlign, Section, SectionText, Text},
   BrushBuilder,
 };
 
@@ -93,6 +93,65 @@ pub struct TextRenderer {
   current_scissor: Option<(u32, u32, u32, u32)>,
   screen_size: Vec2,
   pub scale_factor: f32,
+  /// Fonts of this renderer's own before the shared font table (see
+  /// `crate::fonts`); table font `i` has brush id `own_fonts + i`.
+  own_fonts: usize,
+  /// Font table generation the brushes were built with.
+  generation: u64,
+  /// Color bitmap glyphs (emoji), created when first needed.
+  color: Option<crate::color_glyphs::ColorGlyphs>,
+}
+
+/// One piece of a queued text in a single font: byte range, brush font
+/// id, and the size factor that matches its em to the primary font's
+/// (`fonts::fallback_scale`).
+type FontRun = (std::ops::Range<usize>, FontId, f32);
+
+/// A queued text split into font runs, ready to draw.
+struct Prepared {
+  runs: Vec<FontRun>,
+  /// How far to move the text up so its baseline stays where the
+  /// primary font puts it. The glyph brush sets a line's baseline by
+  /// the tallest font on it, and fallback fonts (CJK, emoji) are often
+  /// taller than the primary one.
+  lift: f32,
+}
+
+/// A queued text: string, position, size, color, clip rectangle,
+/// alignment, font name and wrap width.
+type PendingText = (
+  String,
+  Vec2,
+  f32,
+  Vec4,
+  Option<(u32, u32, u32, u32)>,
+  HorizontalAlign,
+  Option<String>,
+  Option<f32>,
+);
+
+/// The glyph brush section for a queued text, one `Text` per font run.
+fn section_for<'a>(
+  item: &'a PendingText,
+  prepared: &Prepared,
+  scale: f32,
+) -> Section<'a> {
+  let (text, pos, size, color, _, align, _, bounds_w) = item;
+  let mut section = Section::default()
+    .with_screen_position((pos.x * scale, (pos.y - prepared.lift) * scale))
+    .with_layout(wgpu_text::glyph_brush::Layout::default().h_align(*align));
+  for (range, font_id, k) in &prepared.runs {
+    section = section.add_text(
+      Text::new(&text[range.clone()])
+        .with_scale(size * scale * k)
+        .with_color([color.x, color.y, color.z, color.w])
+        .with_font_id(*font_id),
+    );
+  }
+  if let Some(w) = bounds_w {
+    section = section.with_bounds((w * scale, f32::INFINITY));
+  }
+  section
 }
 
 impl TextRenderer {
@@ -108,7 +167,10 @@ impl TextRenderer {
     height: u32,
   ) -> Self {
     use crate::fonts::FontFace;
-    let all_fonts = crate::fonts::faces().to_vec();
+    crate::fonts::prefetch_system_fonts();
+    // The shared table starts with the embedded faces, so a face's index
+    // is its brush font id.
+    let (all_fonts, generation) = crate::fonts::all_fonts();
     let brush = BrushBuilder::using_fonts(all_fonts.clone())
       .initial_cache_size((2048, 2048))
       .build(device, width, height, format);
@@ -154,6 +216,49 @@ impl TextRenderer {
       scale_factor: 1.0,
       glyph_cache: HashMap::new(),
       used_clips: std::collections::HashSet::new(),
+      own_fonts: 0,
+      generation,
+      color: None,
+    }
+  }
+
+  /// Builds a renderer around its own `fonts` (font ids 0..n), followed
+  /// by the shared font table for fallback and registered fonts.
+  fn with_own_fonts(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+    width: u32,
+    height: u32,
+    own: Vec<FontArc>,
+    fonts: HashMap<String, FontId>,
+    font_registry: FontRegistry,
+  ) -> Self {
+    crate::fonts::prefetch_system_fonts();
+    let own_fonts = own.len();
+    let (shared, generation) = crate::fonts::all_fonts();
+    let mut all_fonts = own;
+    all_fonts.extend(shared);
+    let brush = BrushBuilder::using_fonts(all_fonts.clone())
+      .initial_cache_size((2048, 2048))
+      .build(device, width, height, format);
+    Self {
+      brush,
+      fonts,
+      font_instances: all_fonts,
+      font_registry,
+      clip_brushes: HashMap::new(),
+      format,
+      width,
+      height,
+      pending: Vec::new(),
+      current_scissor: None,
+      screen_size: Vec2::new(width as f32, height as f32),
+      scale_factor: 1.0,
+      glyph_cache: HashMap::new(),
+      used_clips: std::collections::HashSet::new(),
+      own_fonts,
+      generation,
+      color: None,
     }
   }
 
@@ -167,10 +272,6 @@ impl TextRenderer {
   ) -> Self {
     let font =
       FontArc::try_from_vec(font_bytes.to_vec()).expect("Failed to load font");
-
-    let mut brush = BrushBuilder::using_font(font.clone())
-      .initial_cache_size((2048, 2048))
-      .build(device, width, height, format);
 
     let mut fonts = HashMap::new();
     fonts.insert("default".to_string(), FontId(0));
@@ -187,22 +288,15 @@ impl TextRenderer {
     };
     font_registry.register_family(default_family);
 
-    Self {
-      brush,
-      fonts,
-      font_instances: vec![font],
-      font_registry,
-      clip_brushes: HashMap::new(),
+    Self::with_own_fonts(
+      device,
       format,
       width,
       height,
-      pending: Vec::new(),
-      current_scissor: None,
-      screen_size: Vec2::new(width as f32, height as f32),
-      scale_factor: 1.0, // Default 1.0, updated via resize
-      glyph_cache: HashMap::new(),
-      used_clips: std::collections::HashSet::new(),
-    }
+      vec![font],
+      fonts,
+      font_registry,
+    )
   }
 
   /// Creates a new text renderer with full font family variants.
@@ -248,10 +342,6 @@ impl TextRenderer {
       all_fonts.push(bi_font);
     }
 
-    let mut brush = BrushBuilder::using_fonts(all_fonts.clone())
-      .initial_cache_size((2048, 2048))
-      .build(device, width, height, format);
-
     // Initialize font registry with "Roboto" family
     let mut font_registry = FontRegistry::new("Roboto".to_string());
     let roboto_family = FontFamily {
@@ -274,22 +364,15 @@ impl TextRenderer {
     };
     font_registry.register_family(roboto_family);
 
-    Self {
-      brush,
-      fonts,
-      font_instances: all_fonts,
-      font_registry,
-      clip_brushes: HashMap::new(),
+    Self::with_own_fonts(
+      device,
       format,
       width,
       height,
-      pending: Vec::new(),
-      current_scissor: None,
-      screen_size: Vec2::new(width as f32, height as f32),
-      scale_factor: 1.0,
-      glyph_cache: HashMap::new(),
-      used_clips: std::collections::HashSet::new(),
-    }
+      all_fonts,
+      fonts,
+      font_registry,
+    )
   }
 
   /// Creates a new text renderer with all available font families.
@@ -400,11 +483,6 @@ impl TextRenderer {
       bold_italic_id: None,
     });
 
-    // Create brush with all fonts
-    let brush = BrushBuilder::using_fonts(all_fonts.clone())
-      .initial_cache_size((2048, 2048))
-      .build(device, width, height, format);
-
     // Populate legacy font name → FontId map so render()
     // lookups work for all registered families.
     let mut fonts = HashMap::new();
@@ -415,36 +493,119 @@ impl TextRenderer {
       }
     }
 
-    Self {
-      brush,
-      fonts,
-      font_instances: all_fonts,
-      font_registry,
-      clip_brushes: HashMap::new(),
+    Self::with_own_fonts(
+      device,
       format,
       width,
       height,
-      pending: Vec::new(),
-      current_scissor: None,
-      screen_size: Vec2::new(width as f32, height as f32),
-      scale_factor: 1.0,
-      glyph_cache: HashMap::new(),
-      used_clips: std::collections::HashSet::new(),
+      all_fonts,
+      fonts,
+      font_registry,
+    )
+  }
+
+  /// Adds a font under `name`, for widgets and rich text that name it.
+  ///
+  /// The font goes into the shared font table (`fonts::register_font`),
+  /// so text layout measures it with its own metrics and wraps it
+  /// correctly, and every renderer can draw it. The glyph brush is
+  /// rebuilt with it at the next render, which resets the glyph cache
+  /// once. Invalid font data is logged and ignored.
+  pub fn add_font(&mut self, name: &str, font_bytes: &[u8]) {
+    match crate::fonts::register_font(name, font_bytes) {
+      Ok(face) => {
+        self
+          .fonts
+          .insert(name.to_string(), FontId(self.own_fonts + face.index()));
+      }
+      Err(e) => log::error!("add_font({name}): {e}"),
     }
   }
 
-  /// Adds a new font to the renderer.
-  /// NOTE: wgpu-text 0.8 doesn't support adding fonts after initialization.
-  /// This is a placeholder for future implementation.
-  pub fn add_font(&mut self, name: &str, font_bytes: &[u8]) {
-    // TODO: wgpu-text 0.8 doesn't have add_font method
-    // We would need to rebuild the brush with all fonts
-    // For now, just track the font name
-    let font =
-      FontArc::try_from_vec(font_bytes.to_vec()).expect("Failed to load font");
-    let next_id = FontId(self.font_instances.len());
-    self.fonts.insert(name.to_string(), next_id);
-    self.font_instances.push(font);
+  /// The brush font for a font name: this renderer's own names first,
+  /// then fonts registered in the shared table (`fonts::register_font`),
+  /// then the default font.
+  fn font_id_for(&self, name: Option<&str>) -> FontId {
+    let Some(name) = name else { return FontId(0) };
+    if let Some(id) = self.fonts.get(name) {
+      return *id;
+    }
+    match crate::fonts::FontFace::from_name(Some(name)) {
+      face @ crate::fonts::FontFace::Custom(_) => {
+        FontId(self.own_fonts + face.index())
+      }
+      _ => FontId(0),
+    }
+  }
+
+  /// Rebuilds the glyph brushes if fonts were added to the shared table
+  /// (registered fonts, newly loaded fallbacks) since they were built.
+  fn sync_fonts(&mut self, device: &wgpu::Device) {
+    let generation = crate::fonts::generation();
+    if generation == self.generation {
+      return;
+    }
+    let (shared, generation) = crate::fonts::all_fonts();
+    self.font_instances.truncate(self.own_fonts);
+    self.font_instances.extend(shared);
+    self.brush = BrushBuilder::using_fonts(self.font_instances.clone())
+      .initial_cache_size((2048, 2048))
+      .build(device, self.width, self.height, self.format);
+    self.clip_brushes.clear();
+    self.generation = generation;
+  }
+
+  /// Splits `text` into runs by the font that draws each character:
+  /// `primary` where it has the glyph, a fallback font otherwise.
+  fn font_runs(&self, text: &str, primary: FontId) -> Vec<FontRun> {
+    let font = &self.font_instances[primary.0];
+    let mut runs: Vec<FontRun> = Vec::new();
+    for (i, c) in text.char_indices() {
+      let fallback = if c.is_control() || font.glyph_id(c).0 != 0 {
+        None
+      } else {
+        crate::fonts::fallback_for(c)
+      };
+      let (id, k) = match fallback {
+        Some(g) => (
+          FontId(self.own_fonts + g),
+          crate::fonts::fallback_scale(font, crate::fonts::font_at(g)),
+        ),
+        None => (primary, 1.0),
+      };
+      match runs.last_mut() {
+        Some((range, last, _)) if *last == id => range.end = i + c.len_utf8(),
+        _ => runs.push((i..i + c.len_utf8(), id, k)),
+      }
+    }
+    runs
+  }
+
+  /// How far text with `runs` must move up to keep the primary font's
+  /// baseline (see [`Prepared::lift`]), in logical pixels.
+  fn lift_for(&self, primary: FontId, runs: &[FontRun], size: f32) -> f32 {
+    use wgpu_text::glyph_brush::ab_glyph::Font as _;
+    let ascent = |id: FontId, s: f32| {
+      let f = &self.font_instances[id.0];
+      f.as_scaled(s).ascent()
+    };
+    let base = ascent(primary, size);
+    // The line's ascent is the largest of the fonts on it.
+    let tallest = runs
+      .iter()
+      .map(|(_, id, k)| ascent(*id, size * k))
+      .fold(f32::NEG_INFINITY, f32::max);
+    if tallest.is_finite() {
+      tallest - base
+    } else {
+      0.0
+    }
+  }
+
+  /// Whether brush font `id` is a color bitmap font.
+  fn is_color(&self, id: FontId) -> bool {
+    id.0 >= self.own_fonts
+      && crate::fonts::is_color_font(id.0 - self.own_fonts)
   }
 
   /// Gets the registered font name for a family and style flags.
@@ -583,6 +744,39 @@ impl TextRenderer {
 
     self.pending.sort_by(|a, b| b.4.cmp(&a.4));
     let pending = std::mem::take(&mut self.pending);
+    // Pick each character's font first: finding a fallback can add fonts
+    // to the shared table, and the brushes must have them before drawing.
+    // Fonts registered since the last frame are needed as primary fonts.
+    self.sync_fonts(device);
+    let primaries: Vec<FontId> =
+      pending.iter().map(|p| self.font_id_for(p.6.as_deref())).collect();
+    let runs: Vec<Vec<FontRun>> = pending
+      .iter()
+      .zip(&primaries)
+      .map(|(p, primary)| self.font_runs(&p.0, *primary))
+      .collect();
+    self.sync_fonts(device);
+    let runs: Vec<Prepared> = runs
+      .into_iter()
+      .zip(pending.iter().zip(&primaries))
+      .map(|(runs, (p, primary))| {
+        let lift = self.lift_for(*primary, &runs, p.2);
+        Prepared { runs, lift }
+      })
+      .collect();
+    let any_color = runs
+      .iter()
+      .flat_map(|p| p.runs.iter())
+      .any(|(_, id, _)| self.is_color(*id));
+    if any_color && self.color.is_none() {
+      self.color =
+        Some(crate::color_glyphs::ColorGlyphs::new(device, self.format));
+    }
+    if let Some(c) = self.color.as_mut() {
+      c.begin_frame();
+    }
+    // Clip groups, with the color glyphs each one draws.
+    let mut groups = Vec::new();
     let mut start = 0;
     while start < pending.len() {
       let scissor = pending[start].4;
@@ -590,30 +784,22 @@ impl TextRenderer {
       while end < pending.len() && pending[end].4 == scissor {
         end += 1;
       }
-      let sections = pending[start..end]
-        .iter()
-        .map(|(text, pos, size, color, _, align, font_name, bounds_w)| {
-          let font_id = font_name
-            .as_deref()
-            .and_then(|name| self.fonts.get(name))
-            .copied()
-            .unwrap_or(FontId(0));
-          let mut section = Section::default()
-            .add_text(
-              Text::new(text.as_str())
-                .with_scale(size * scale)
-                .with_color([color.x, color.y, color.z, color.w])
-                .with_font_id(font_id),
-            )
-            .with_screen_position((pos.x * scale, pos.y * scale))
-            .with_layout(
-              wgpu_text::glyph_brush::Layout::default().h_align(*align),
-            );
-          if let Some(w) = bounds_w {
-            section = section.with_bounds((w * scale, f32::INFINITY));
-          }
-          section
-        })
+      let first = self.color.as_ref().map_or(0, |c| c.len());
+      if any_color {
+        for i in start..end {
+          self.queue_color_glyphs(queue, &pending[i], &runs[i]);
+        }
+      }
+      let last = self.color.as_ref().map_or(0, |c| c.len());
+      groups.push((start, end, scissor, first..last));
+      start = end;
+    }
+    if let Some(c) = self.color.as_mut() {
+      c.prepare(device, queue, width, height);
+    }
+    for (start, end, scissor, color_range) in groups {
+      let sections = (start..end)
+        .map(|i| section_for(&pending[i], &runs[i], scale))
         .collect::<Vec<_>>();
       if let Some(rect) = scissor {
         self.used_clips.insert(rect);
@@ -651,7 +837,9 @@ impl TextRenderer {
         rpass.set_scissor_rect(0, 0, width, height);
       }
       brush.draw(&mut rpass);
-      start = end;
+      if let Some(c) = &self.color {
+        c.draw(&mut rpass, color_range);
+      }
     }
 
     // Each clip brush owns a large glyph atlas. Drop the ones this frame
@@ -661,6 +849,52 @@ impl TextRenderer {
     self.clip_brushes.retain(|rect, _| used.contains(rect));
 
     self.current_scissor = None;
+  }
+
+  /// Lays out a queued text the way the glyph brush will and queues the
+  /// glyphs that come from color bitmap fonts (emoji) for drawing.
+  fn queue_color_glyphs(
+    &mut self,
+    queue: &wgpu::Queue,
+    item: &PendingText,
+    prepared: &Prepared,
+  ) {
+    use wgpu_text::glyph_brush::ab_glyph::PxScale;
+    use wgpu_text::glyph_brush::{GlyphPositioner, SectionGeometry};
+    let color_ids: Vec<FontId> = prepared
+      .runs
+      .iter()
+      .map(|(_, id, _)| *id)
+      .filter(|id| self.is_color(*id))
+      .collect();
+    if color_ids.is_empty() {
+      return;
+    }
+    let (text, pos, size, color, _, align, _, bounds_w) = item;
+    let scale = self.scale_factor;
+    let texts: Vec<SectionText> = prepared
+      .runs
+      .iter()
+      .map(|(r, id, k)| SectionText {
+        text: &text[r.clone()],
+        scale: PxScale::from(size * scale * k),
+        font_id: *id,
+      })
+      .collect();
+    let geometry = SectionGeometry {
+      screen_position: (pos.x * scale, (pos.y - prepared.lift) * scale),
+      bounds: (bounds_w.map_or(f32::INFINITY, |w| w * scale), f32::INFINITY),
+    };
+    let glyphs = wgpu_text::glyph_brush::Layout::default()
+      .h_align(*align)
+      .calculate_glyphs(&self.font_instances, &geometry, &texts);
+    let Some(painter) = self.color.as_mut() else { return };
+    for g in glyphs {
+      if color_ids.contains(&g.font_id) {
+        let font = &self.font_instances[g.font_id.0];
+        painter.push(queue, g.font_id.0, font, &g.glyph, color.w);
+      }
+    }
   }
 
   /// Measures the bounds of the given text.

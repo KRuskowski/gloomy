@@ -3,6 +3,39 @@
 use crate::widget::Widget;
 use chrono::{Datelike, Local};
 use glam::Vec2;
+use std::time::{Duration, Instant};
+
+/// Blinking of the text caret.
+///
+/// The caret is solid while the user types and for `interval` after the
+/// last key press, then blinks with that period. After `timeout`
+/// without input it stays solid, so an idle window with a focused text
+/// field stops redrawing. Text fields restart the blink on every edit,
+/// caret move and click ([`InteractionState::reset_caret_blink`]); the
+/// application asks [`InteractionState::next_caret_change`] when to draw
+/// the next frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CaretBlink {
+  /// Blink at all. Off, the caret is always drawn.
+  pub enabled: bool,
+  /// How long the caret stays on (and off) per blink.
+  pub interval: Duration,
+  /// Stop blinking (caret solid) this long after the last input.
+  pub timeout: Duration,
+  /// Last restart, and the text field it was for.
+  reset: Option<(Instant, String)>,
+}
+
+impl Default for CaretBlink {
+  fn default() -> Self {
+    Self {
+      enabled: true,
+      interval: Duration::from_millis(500),
+      timeout: Duration::from_secs(10),
+      reset: None,
+    }
+  }
+}
 
 /// Tracks the state of user interaction (mouse, hover, active).
 #[derive(Debug, Default, Clone)]
@@ -48,6 +81,12 @@ pub struct InteractionState {
   /// widget id.
   pub text_selections:
     std::collections::HashMap<String, crate::markdown::DocSelection>,
+  /// Caret blinking of the focused text field.
+  pub caret: CaretBlink,
+  /// Text selections spanning the messages of a `VirtualList`, by list
+  /// id.
+  pub list_selections:
+    std::collections::HashMap<String, crate::virtual_list::ListSelection>,
 }
 
 impl InteractionState {
@@ -67,6 +106,58 @@ impl InteractionState {
     id: &str,
   ) -> Option<&crate::text_area::TextEditState> {
     self.text_edits.get(id)
+  }
+
+  /// Restarts the caret blink of the focused field at `now`: the caret
+  /// is shown solid for a full interval. Text fields call this on every
+  /// edit, caret move and click.
+  pub fn reset_caret_blink_at(&mut self, now: Instant) {
+    if let Some(id) = self.focused_id.clone() {
+      self.caret.reset = Some((now, id));
+    }
+  }
+
+  /// [`reset_caret_blink_at`](Self::reset_caret_blink_at) the current
+  /// time.
+  pub fn reset_caret_blink(&mut self) {
+    self.reset_caret_blink_at(Instant::now());
+  }
+
+  /// When the blink was last restarted, if it belongs to the focused
+  /// field.
+  fn caret_reset(&self) -> Option<Instant> {
+    match (&self.caret.reset, &self.focused_id) {
+      (Some((t, id)), Some(f)) if self.caret.enabled && id == f => Some(*t),
+      _ => None,
+    }
+  }
+
+  /// Whether the caret of the focused text field is drawn at `now`.
+  pub fn caret_visible_at(&self, now: Instant) -> bool {
+    let Some(reset) = self.caret_reset() else { return true };
+    let elapsed = now.saturating_duration_since(reset);
+    let interval = self.caret.interval.max(Duration::from_millis(1));
+    if elapsed >= self.caret.timeout {
+      return true;
+    }
+    (elapsed.as_nanos() / interval.as_nanos()).is_multiple_of(2)
+  }
+
+  /// When the caret next turns on or off, so the application can draw a
+  /// frame exactly then (`GloomyWindow::redraw_at`). `None` when it is
+  /// not blinking: no focused field, blinking off, or idle for longer
+  /// than the timeout.
+  pub fn next_caret_change(&self, now: Instant) -> Option<Instant> {
+    let reset = self.caret_reset()?;
+    let elapsed = now.saturating_duration_since(reset);
+    if elapsed >= self.caret.timeout {
+      return None;
+    }
+    let interval = self.caret.interval.max(Duration::from_millis(1));
+    let k = (elapsed.as_nanos() / interval.as_nanos()) as u32 + 1;
+    let next = reset + interval * k;
+    // One last frame at the timeout turns the caret back on for good.
+    Some(next.min(reset + self.caret.timeout))
   }
 
   /// Update state with new mouse position.
@@ -288,4 +379,77 @@ impl InteractionState {
 pub struct HitTestResult<'a> {
   pub widget: &'a Widget,
   pub action: String,
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn focused() -> InteractionState {
+    let mut s = InteractionState::new();
+    s.focused_id = Some("input".into());
+    s
+  }
+
+  #[test]
+  fn caret_is_solid_while_typing_then_blinks_then_stops() {
+    let mut s = focused();
+    let t0 = Instant::now();
+    s.reset_caret_blink_at(t0);
+    let ms = |m: u64| t0 + Duration::from_millis(m);
+    // Solid for the first interval after the last key press.
+    assert!(s.caret_visible_at(ms(0)));
+    assert!(s.caret_visible_at(ms(499)));
+    // Then it blinks.
+    assert!(!s.caret_visible_at(ms(500)));
+    assert!(!s.caret_visible_at(ms(999)));
+    assert!(s.caret_visible_at(ms(1000)));
+    assert!(!s.caret_visible_at(ms(1500)));
+    // Typing again restarts the solid phase.
+    s.reset_caret_blink_at(ms(1600));
+    assert!(s.caret_visible_at(ms(1700)));
+    assert!(s.caret_visible_at(ms(2099)));
+    assert!(!s.caret_visible_at(ms(2100)));
+    // After the timeout it stays on.
+    assert!(s.caret_visible_at(ms(1600 + 10_000)));
+    assert!(s.caret_visible_at(ms(1600 + 60_000)));
+  }
+
+  #[test]
+  fn next_caret_change_follows_the_blink_and_ends() {
+    let mut s = focused();
+    let t0 = Instant::now();
+    let ms = |m: u64| t0 + Duration::from_millis(m);
+    assert_eq!(s.next_caret_change(t0), None, "no blink before input");
+    s.reset_caret_blink_at(t0);
+    assert_eq!(s.next_caret_change(ms(0)), Some(ms(500)));
+    assert_eq!(s.next_caret_change(ms(500)), Some(ms(1000)));
+    assert_eq!(s.next_caret_change(ms(1234)), Some(ms(1500)));
+    assert_eq!(s.next_caret_change(ms(9_900)), Some(ms(10_000)));
+    assert_eq!(s.next_caret_change(ms(10_000)), None);
+    // Counting the frames a whole idle minute needs: about two per
+    // second for ten seconds, then none.
+    let mut now = t0;
+    let mut frames = 0;
+    while let Some(next) = s.next_caret_change(now) {
+      now = next;
+      frames += 1;
+      assert!(frames < 100);
+    }
+    assert_eq!(frames, 20);
+  }
+
+  #[test]
+  fn blink_belongs_to_the_focused_field() {
+    let mut s = focused();
+    let t0 = Instant::now();
+    s.reset_caret_blink_at(t0);
+    s.focused_id = Some("other".into());
+    assert_eq!(s.next_caret_change(t0), None);
+    assert!(s.caret_visible_at(t0 + Duration::from_millis(700)));
+    s.focused_id = Some("input".into());
+    s.caret.enabled = false;
+    assert_eq!(s.next_caret_change(t0), None);
+    assert!(s.caret_visible_at(t0 + Duration::from_millis(700)));
+  }
 }

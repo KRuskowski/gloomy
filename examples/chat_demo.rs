@@ -11,23 +11,29 @@
 //! one is available, so it looks the same on every machine.
 //!
 //! In the window: type and press Enter to send (Shift+Enter for a new
-//! line); a canned assistant reply streams in. Ctrl+K shows a toast,
+//! line); a canned assistant reply streams in from a background thread,
+//! the way a server connection would deliver it. Ctrl+K shows a toast,
 //! Ctrl+W asks to close the current agent tab, Ctrl+Tab and
-//! Ctrl+Shift+Tab switch tabs, the mouse wheel scrolls the transcript.
+//! Ctrl+Shift+Tab switch tabs, the mouse wheel and PageUp/PageDown
+//! scroll the transcript. Drag across messages to select them, Ctrl+C
+//! copies; right-click for Copy, Select all and Copy code block. Links
+//! open in the browser. The window only redraws when something changes.
 
 use gloomy_core::clipboard::Clipboard;
 use gloomy_core::input::{InputEvent, Modifiers, Shortcuts};
 use gloomy_core::layout::{Align, Direction, Layout};
 use gloomy_core::markdown::CodeHighlighter;
-use gloomy_core::overlay::{self, ModalStyle, ToastKind, ToastQueue};
+use gloomy_core::overlay::{
+  self, ContextMenu, ModalStyle, ToastKind, ToastQueue, Tooltips,
+};
 use gloomy_core::rich_text::{TextSpan, TextStyle};
 use gloomy_core::style::{BoxStyle, ButtonStyle};
 use gloomy_core::tab_bar::{
   self, TabBarAction, TabBarItem, TabBarStyle, TabStatus,
 };
 use gloomy_core::text_area::{
-  handle_input_event, handle_pointer_event, scroll_at, PointerEvent,
-  TextAreaStyle, TextEvent,
+  context_menu_at, handle_context_action, handle_input_event,
+  handle_pointer_event, scroll_at, PointerEvent, TextAreaStyle, TextEvent,
 };
 use gloomy_core::virtual_list::find_list_mut;
 use gloomy_core::widget::Color;
@@ -35,6 +41,7 @@ use gloomy_core::{
   compute_layout, hit_test, Highlighter, InteractionState, MarkdownStyle,
   PsychotropicPalette, Theme, Vec2, VirtualListStyle, Widget,
 };
+use std::time::Instant;
 
 const LIST_ID: &str = "transcript";
 const COMPOSER_ID: &str = "composer";
@@ -213,9 +220,16 @@ struct Chat {
   interaction: InteractionState,
   shortcuts: Shortcuts,
   toasts: ToastQueue,
+  tooltips: Tooltips,
+  menu: Option<ContextMenu>,
   confirm_close: Option<usize>,
   messages: Vec<Message>,
   stream_pos: usize,
+  /// Replies started so far; the window's agent thread streams one for
+  /// each.
+  replies_started: usize,
+  /// Links the user clicked, for the window loop to open.
+  links_to_open: Vec<String>,
   size: Vec2,
 }
 
@@ -229,13 +243,13 @@ impl Chat {
     let messages = vec![
       Message {
         role: Role::User,
-        text: "Can gloomy carry a chat UI now?".into(),
+        text: "Can gloomy carry a chat UI now? 🚀".into(),
         streaming: false,
       },
       Message { role: Role::Assistant, text: INTRO.into(), streaming: false },
       Message {
         role: Role::User,
-        text: "Show me how a reply streams in.".into(),
+        text: "Show me how a reply streams in 👀".into(),
         streaming: false,
       },
     ];
@@ -245,15 +259,25 @@ impl Chat {
     shortcuts.bind("ctrl+tab", "next_tab").unwrap();
     shortcuts.bind("ctrl+shift+tab", "prev_tab").unwrap();
     shortcuts.bind("escape", "dismiss").unwrap();
+    let mut tooltips = Tooltips::new();
+    tooltips.set(SEND_ACTION, "Send the message (**Enter**)");
+    tooltips.set(
+      gloomy_core::virtual_list::jump_action(LIST_ID),
+      "Scroll to the newest message (**End**)",
+    );
     let mut chat = Self {
       ui: Widget::container(),
       theme,
       interaction: InteractionState::default(),
       shortcuts,
       toasts: ToastQueue::new(),
+      tooltips,
+      menu: None,
       confirm_close: None,
       messages,
       stream_pos: 0,
+      replies_started: 0,
+      links_to_open: Vec::new(),
       size,
     };
     // Keep toasts clear of the composer.
@@ -393,24 +417,64 @@ impl Chat {
       who.to_string()
     };
     let mut header = Widget::label(header_text);
-    if let Widget::Label { size, color, font, .. } = &mut header {
+    if let Widget::Label { size, color, font, text_align, .. } = &mut header {
       *size = 12.0;
       *color = who_color;
       *font = Some("bold".into());
+      if m.role == Role::User {
+        *text_align = gloomy_core::widget::TextAlign::Right;
+      }
     }
     let mut body = Widget::markdown(&m.text);
-    if let Widget::Markdown { style, highlighter: h, id, .. } = &mut body {
-      // An id makes the text selectable and links clickable.
+    if let Widget::Markdown {
+      style,
+      highlighter: h,
+      id,
+      fit_width,
+      max_width_fraction,
+      ..
+    } = &mut body
+    {
+      // An id makes links clickable; messages in the list are
+      // selectable either way.
       *id = Some(format!("msg-{i}-body"));
       let mut s = MarkdownStyle::from_theme(&self.theme);
       s.code_block_background = gloomy_core::srgb_hex("#121212");
       *style = s;
       *h = highlighter();
+      // User messages are bubbles only as wide as their text, up to
+      // three quarters of the transcript.
+      *fit_width = m.role == Role::User;
+      *max_width_fraction = 0.75;
     }
-    let style = match m.role {
-      Role::User => BoxStyle::fill(c.surface).with_radius(10.0),
-      Role::Assistant => BoxStyle::default(),
-    };
+    if m.role == Role::User {
+      let bubble = container(
+        Layout {
+          direction: Direction::Column,
+          align_items: Align::Stretch,
+          ..Layout::default()
+        },
+        12.0,
+        BoxStyle::fill(c.surface).with_radius(12.0),
+        vec![body],
+      );
+      let mut card = container(
+        Layout {
+          direction: Direction::Column,
+          spacing: 6.0,
+          align_items: Align::End,
+          ..Layout::default()
+        },
+        2.0,
+        BoxStyle::default(),
+        vec![header, bubble],
+      );
+      if let Widget::Container { id, .. } = &mut card {
+        *id = Some(format!("msg-{i}"));
+      }
+      return card;
+    }
+    let style = BoxStyle::default();
     let mut card = container(
       Layout {
         direction: Direction::Column,
@@ -463,6 +527,7 @@ impl Chat {
       streaming: true,
     });
     self.stream_pos = 0;
+    self.replies_started += 1;
     self.refresh_message(self.messages.len() - 1);
   }
 
@@ -503,8 +568,15 @@ impl Chat {
     }
   }
 
-  /// The overlay layer: a confirmation dialog or the toasts.
-  fn overlay(&self) -> Option<Widget> {
+  /// Opens the right-click menu for `pos`, if there is text there.
+  fn open_menu(&mut self, pos: Vec2) {
+    let items = context_menu_at(&self.ui, &mut self.interaction, pos);
+    self.menu = (!items.is_empty()).then(|| ContextMenu::new(pos, items));
+  }
+
+  /// The overlay layer: a confirmation dialog, or toasts, a tooltip and
+  /// the context menu.
+  fn overlay(&self, now: Instant) -> Option<Widget> {
     if let Some(tab) = self.confirm_close {
       let name = self.tab_title(tab);
       let dialog = overlay::message_dialog(
@@ -520,7 +592,13 @@ impl Chat {
         &ModalStyle::from_theme(&self.theme),
       ));
     }
-    self.toasts.layer(self.size, &self.theme)
+    let mut layers = Vec::new();
+    layers.extend(self.toasts.layer(self.size, &self.theme));
+    layers.extend(self.tooltips.layer(now, self.size, &self.theme));
+    if let Some(menu) = &self.menu {
+      layers.push(menu.layer(self.size, &self.theme));
+    }
+    overlay::stack(layers, self.size)
   }
 
   fn tab_title(&self, i: usize) -> String {
@@ -543,8 +621,25 @@ impl Chat {
   }
 
   /// Applies a clicked action. Returns whether it was handled.
-  fn action(&mut self, action: &str) -> bool {
+  fn action(&mut self, action: &str, clipboard: &mut dyn Clipboard) -> bool {
+    if let Some(menu) = self.menu.take() {
+      // Any click closes the menu; an entry also runs.
+      handle_context_action(
+        &mut self.ui,
+        &mut self.interaction,
+        action,
+        menu.pos,
+        clipboard,
+      );
+      return true;
+    }
     if self.toasts.handle_action(action) {
+      return true;
+    }
+    if let Some((_, url)) = gloomy_core::markdown::parse_link_action(action) {
+      // Opening is left to the window loop, so tests never start a
+      // browser.
+      self.links_to_open.push(url.to_string());
       return true;
     }
     match action {
@@ -624,7 +719,10 @@ impl Chat {
             if fwd { (*selected + 1) % n } else { (*selected + n - 1) % n };
         }
       }
-      "dismiss" => self.confirm_close = None,
+      "dismiss" => {
+        self.confirm_close = None;
+        self.menu = None;
+      }
       _ => {}
     }
   }
@@ -652,6 +750,7 @@ impl Chat {
       // goes back to the composer.
       self.interaction.focused_id = Some(COMPOSER_ID.into());
       self.interaction.text_selections.clear();
+      self.interaction.list_selections.clear();
       handle_input_event(&mut self.ui, &mut self.interaction, ev, clipboard);
     }
     for e in self.interaction.drain_text_events() {
@@ -666,7 +765,6 @@ impl Chat {
       bounds.width = self.size.x;
       bounds.height = self.size.y;
     }
-    self.ui.mark_dirty();
     compute_layout(&mut self.ui, 0.0, 0.0, self.size.x, self.size.y);
   }
 }
@@ -726,6 +824,8 @@ fn render_png(path: &str, modal: bool) -> anyhow::Result<()> {
   use gloomy_core::{HeadlessConfig, HeadlessRenderer};
   let (w, h) = (1100u32, 760u32);
   let mut chat = Chat::new(Vec2::new(w as f32, h as f32));
+  // Pictures should not blink.
+  chat.interaction.caret.enabled = false;
   chat.start_reply();
   chat.stream(640);
   // Type a draft into the composer, select a word.
@@ -743,12 +843,18 @@ fn render_png(path: &str, modal: bool) -> anyhow::Result<()> {
       &mut clip,
     );
   }
-  chat.toasts.push("**planner** is writing a reply", ToastKind::Info, 10.0);
+  chat.toasts.push("**planner** is writing a reply ✍️", ToastKind::Info, 10.0);
   if modal {
     chat.confirm_close = Some(1);
   }
   chat.layout();
-  let mut overlay = chat.overlay();
+  // The pointer rests on the Send button long enough for its tooltip.
+  let now = Instant::now();
+  if let Some(b) = find_widget_bounds(&chat, SEND_ACTION) {
+    let at = Vec2::new(b.x + b.width * 0.5, b.y + 8.0);
+    chat.tooltips.hover(Some(SEND_ACTION), at, now - chat.tooltips.delay);
+  }
+  let mut overlay = chat.overlay(now);
   let mut r = HeadlessRenderer::new(HeadlessConfig {
     width: w,
     height: h,
@@ -767,28 +873,86 @@ fn render_png(path: &str, modal: bool) -> anyhow::Result<()> {
   Ok(())
 }
 
+/// Window-space bounds of the button with `action`.
+fn find_widget_bounds(
+  chat: &Chat,
+  action: &str,
+) -> Option<gloomy_core::WidgetBounds> {
+  let mut out = None;
+  let mut stack = vec![(&chat.ui, Vec2::ZERO)];
+  while let Some((w, origin)) = stack.pop() {
+    let b = w.bounds();
+    match w {
+      Widget::Button { action: a, .. } if a == action => {
+        out = Some(gloomy_core::WidgetBounds {
+          x: origin.x + b.x,
+          y: origin.y + b.y,
+          width: b.width,
+          height: b.height,
+        });
+      }
+      Widget::Container { children, .. } => {
+        let o = origin + Vec2::new(b.x, b.y);
+        stack.extend(children.iter().map(|c| (c, o)));
+      }
+      _ => {}
+    }
+  }
+  out
+}
+
 // ── Window ────────────────────────────────────────────────────────────
 
 fn run_window() -> anyhow::Result<()> {
   use gloomy_app::GloomyApp;
+  use gloomy_core::cursor::cursor_icon_at;
   use std::cell::RefCell;
   use std::rc::Rc;
-  use std::time::Instant;
-  use winit::event::{ElementState, MouseScrollDelta};
+  use std::sync::mpsc;
+  use std::time::Duration;
+  use winit::event::{ElementState, MouseButton, MouseScrollDelta};
 
   struct State {
     chat: Chat,
     clipboard: Box<dyn Clipboard>,
     mods: winit::keyboard::ModifiersState,
     started: Instant,
-    last_frame: Instant,
+    /// Asks the agent thread for a reply.
+    agent: mpsc::Sender<()>,
+    /// Chunks (in characters) the agent thread delivered.
+    chunks: mpsc::Receiver<usize>,
+    replies_requested: usize,
   }
+
+  let mut app =
+    GloomyApp::new().with_title("gloomy chat demo").with_size(1100, 760);
+
+  // A stand-in for a server connection: a thread that streams a reply
+  // in small chunks and wakes the window for each one. Between chunks
+  // the window sleeps.
+  let waker = app.waker()?;
+  let (agent, requests) = mpsc::channel::<()>();
+  let (chunk_tx, chunks) = mpsc::channel::<usize>();
+  std::thread::spawn(move || {
+    for () in requests {
+      for _ in 0..REPLY.chars().count().div_ceil(3) {
+        std::thread::sleep(Duration::from_millis(25));
+        if chunk_tx.send(3).is_err() {
+          return;
+        }
+        waker.wake();
+      }
+    }
+  });
+
   let state = Rc::new(RefCell::new(State {
     chat: Chat::new(Vec2::new(1100.0, 760.0)),
     clipboard: Box::new(gloomy_core::clipboard::SystemClipboard::new()),
     mods: Default::default(),
     started: Instant::now(),
-    last_frame: Instant::now(),
+    agent,
+    chunks,
+    replies_requested: 0,
   }));
   let (s1, s2, s3, s4, s5, s6, s7) = (
     state.clone(),
@@ -800,19 +964,28 @@ fn run_window() -> anyhow::Result<()> {
     state.clone(),
   );
 
-  GloomyApp::new()
-    .with_title("gloomy chat demo")
-    .with_size(1100, 760)
+  app
     .on_draw(move |win, ctx| {
       let mut st = s1.borrow_mut();
-      let dt = st.last_frame.elapsed().as_secs_f32();
-      st.last_frame = Instant::now();
+      // Frames come only when something happened, so the time since the
+      // last one can be long.
+      let dt = ctx.dt.min(0.1);
+      let now = ctx.now;
       let size = win.renderer.size();
-      let chat = &mut st.chat;
+      let State { chat, chunks, agent, replies_requested, .. } = &mut *st;
+      while *replies_requested < chat.replies_started {
+        let _ = agent.send(());
+        *replies_requested += 1;
+      }
+      while let Ok(n) = chunks.try_recv() {
+        chat.stream(n);
+      }
       chat.size = size;
-      chat.stream(3);
       chat.toasts.tick(dt);
-      gloomy_core::tick(&mut chat.ui, dt);
+      if gloomy_core::tick(&mut chat.ui, dt) {
+        // Eased scrolling continues next frame.
+        win.request_redraw();
+      }
       chat.layout();
       let bg = chat.theme.colors.background;
       win.renderer.set_clear_color(bg.0 as f64, bg.1 as f64, bg.2 as f64, 1.0);
@@ -824,7 +997,7 @@ fn run_window() -> anyhow::Result<()> {
         Some(&chat.interaction),
         None,
       );
-      if let Some(mut layer) = chat.overlay() {
+      if let Some(mut layer) = chat.overlay(now) {
         compute_layout(&mut layer, 0.0, 0.0, size.x, size.y);
         gloomy_core::ui::render_overlay(
           &layer,
@@ -834,16 +1007,32 @@ fn run_window() -> anyhow::Result<()> {
           Some(&chat.interaction),
         );
       }
+      win.update_text_input(&chat.ui, &chat.interaction);
+      // Timers for the next frame: caret blink, toast expiry, tooltip.
+      if let Some(t) = chat.interaction.next_caret_change(now) {
+        win.redraw_at(t);
+      }
+      if let Some(s) = chat.toasts.next_expiry() {
+        win.redraw_after(Duration::from_secs_f32(s));
+      }
+      if let Some(t) = chat.tooltips.next_change(now) {
+        win.redraw_at(t);
+      }
+      for url in chat.links_to_open.drain(..) {
+        if let Err(e) = gloomy_core::links::open_url(&url) {
+          chat.toasts.push(e.to_string(), ToastKind::Warning, 4.0);
+        }
+      }
     })
     .on_modifiers_changed(move |_, m| s2.borrow_mut().mods = m.state())
-    .on_keyboard_input(move |win, ev| {
+    .on_keyboard_input(move |_, ev| {
       let mut st = s3.borrow_mut();
       let mods = st.mods;
       if let Some(ev) = InputEvent::from_winit(&ev, mods) {
         let State { chat, clipboard, .. } = &mut *st;
+        chat.tooltips.dismiss();
         chat.input(&ev, clipboard.as_mut());
       }
-      win.window.request_redraw();
     })
     .on_ime(move |_, ime| {
       let mut st = s4.borrow_mut();
@@ -852,12 +1041,13 @@ fn run_window() -> anyhow::Result<()> {
         chat.input(&ev, clipboard.as_mut());
       }
     })
-    .on_cursor_move(move |_, x, y| {
+    .on_cursor_move(move |win, x, y| {
       let mut st = s5.borrow_mut();
       let pos = Vec2::new(x, y);
       let chat = &mut st.chat;
       chat.interaction.update_mouse(pos);
-      let layer = chat.overlay();
+      let now = Instant::now();
+      let layer = chat.overlay(now);
       let hit = layer
         .as_ref()
         .and_then(|l| {
@@ -866,23 +1056,34 @@ fn run_window() -> anyhow::Result<()> {
         .or_else(|| {
           hit_test(&chat.ui, pos, Some(&chat.interaction)).map(|h| h.action)
         });
+      chat.tooltips.hover(hit.as_deref(), pos, now);
       chat.interaction.hovered_action = hit;
       handle_pointer_event(
         &chat.ui,
         &mut chat.interaction,
         PointerEvent::Move { pos },
       );
+      let icon =
+        cursor_icon_at(&chat.ui, layer.as_ref(), &chat.interaction, pos);
+      win.set_cursor_icon(icon);
     })
-    .on_mouse_input(move |_, state, _button| {
+    .on_mouse_input(move |_, state, button| {
       let mut st = s6.borrow_mut();
       let now = st.started.elapsed().as_millis() as u64;
       let mods = Modifiers::from_winit(st.mods);
-      let chat = &mut st.chat;
+      let State { chat, clipboard, .. } = &mut *st;
       let pos = chat.interaction.mouse_pos;
+      chat.tooltips.dismiss();
+      if button == MouseButton::Right {
+        if state == ElementState::Pressed && chat.confirm_close.is_none() {
+          chat.open_menu(pos);
+        }
+        return;
+      }
       if state == ElementState::Pressed {
         chat.interaction.set_pressed(true);
         if let Some(action) = chat.interaction.hovered_action.clone() {
-          if chat.action(&action) {
+          if chat.action(&action, clipboard.as_mut()) {
             return;
           }
         }
@@ -905,6 +1106,7 @@ fn run_window() -> anyhow::Result<()> {
     .on_scroll(move |_, delta, _| {
       let mut st = s7.borrow_mut();
       let chat = &mut st.chat;
+      chat.menu = None;
       let dy = match delta {
         MouseScrollDelta::LineDelta(_, y) => -y * 48.0,
         MouseScrollDelta::PixelDelta(p) => -p.y as f32,
@@ -941,6 +1143,7 @@ mod tests {
     );
     assert_eq!(chat.messages[3].text, "hello");
     assert!(chat.messages[4].streaming);
+    assert_eq!(chat.replies_started, 1);
     for _ in 0..1000 {
       chat.stream(7);
       chat.layout();
@@ -964,7 +1167,58 @@ mod tests {
       &mut clip,
     );
     assert_eq!(chat.confirm_close, Some(1));
-    assert!(chat.action("dialog:close"));
+    assert!(chat.action("dialog:close", &mut clip));
     assert_eq!(chat.tab_bar_mut().map(|(t, _)| t.len()), Some(3));
+  }
+
+  #[test]
+  fn user_messages_are_narrow_bubbles_on_the_right() {
+    let mut chat = Chat::new(Vec2::new(900.0, 700.0));
+    chat.layout();
+    let Some(Widget::VirtualList { items, bounds, .. }) =
+      find_list_mut(&mut chat.ui, LIST_ID)
+    else {
+      panic!("no transcript")
+    };
+    let list_w = bounds.width;
+    // Message 0 is the user's: a card holding the name and the bubble.
+    let Widget::Container { children, bounds: card, .. } = &items[0] else {
+      panic!()
+    };
+    let bubble = children[1].bounds();
+    assert!(bubble.width < list_w * 0.6, "{bubble:?} in {list_w}");
+    assert!((bubble.x + bubble.width - card.width).abs() < 3.0);
+  }
+
+  #[test]
+  fn links_are_collected_not_opened() {
+    let mut chat = Chat::new(Vec2::new(900.0, 700.0));
+    let mut clip = gloomy_core::clipboard::MemoryClipboard::new();
+    assert!(chat.action("msg-1-body:link:https://example.com", &mut clip));
+    assert_eq!(chat.links_to_open, vec!["https://example.com".to_string()]);
+  }
+
+  #[test]
+  fn right_click_menu_runs_select_all_and_closes() {
+    let mut chat = Chat::new(Vec2::new(900.0, 700.0));
+    let mut clip = gloomy_core::clipboard::MemoryClipboard::new();
+    chat.layout();
+    let list = gloomy_core::text_area::absolute_bounds(
+      &chat.ui,
+      &chat.interaction,
+      "msg-1-body",
+    )
+    .expect("assistant message on screen");
+    chat.open_menu(Vec2::new(list.x + 10.0, list.y + 8.0));
+    let menu = chat.menu.clone().expect("menu");
+    assert!(menu.contains(gloomy_core::text_area::SELECT_ALL_ACTION));
+    assert!(chat.action(gloomy_core::text_area::SELECT_ALL_ACTION, &mut clip));
+    assert!(chat.menu.is_none());
+    chat.input(
+      &InputEvent::key(gloomy_core::Key::char('c'), Modifiers::COMMAND),
+      &mut clip,
+    );
+    let copied = clip.text.clone().unwrap_or_default();
+    assert!(copied.starts_with("Can gloomy carry a chat UI now?"), "{copied}");
   }
 }

@@ -53,9 +53,13 @@ impl GloomyDriver {
       bounds.height = height;
     }
     compute_layout(&mut root, 0.0, 0.0, width, height);
+    let mut interaction = InteractionState::default();
+    // Snapshots must not depend on how long rendering takes, so the
+    // caret does not blink in the driver unless a test turns it on.
+    interaction.caret.enabled = false;
     Self {
       root,
-      interaction: InteractionState::default(),
+      interaction,
       width,
       height,
       clipboard: Default::default(),

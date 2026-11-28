@@ -76,7 +76,9 @@ fn main() -> anyhow::Result<()> {
 }
 ```
 
-`GloomyApp` also takes `on_cursor_move`, `on_mouse_input`, `on_scroll`, `on_keyboard_input` and `on_modifiers_changed` callbacks. Input is not routed to widgets automatically: the examples keep an `InteractionState`, update it from these callbacks, find the widget under the cursor with `hit_test`, and pass the state to `render_ui` for hover and pressed styling. `handle_interactions` applies clicks and drags to checkboxes, sliders, tabs and text inputs, and `handle_keyboard_event` cycles focus with Tab and passes key presses to the focused widget. `examples/basic_components.rs` shows the full loop.
+A window draws a frame only when there is a reason: input, a timer (`win.redraw_at`), a request for the next frame while something animates (`win.request_redraw`), or a wakeup from another thread through `GloomyApp::waker()`. In between, the process sleeps. See [docs/app_loop.md](docs/app_loop.md).
+
+`GloomyApp` also takes `on_cursor_move`, `on_mouse_input`, `on_scroll`, `on_keyboard_input`, `on_modifiers_changed`, `on_ime` and `on_wake` callbacks. Input is not routed to widgets automatically: the examples keep an `InteractionState`, update it from these callbacks, find the widget under the cursor with `hit_test`, and pass the state to `render_ui` for hover and pressed styling. `handle_interactions` applies clicks and drags to checkboxes, sliders, tabs and text inputs, and `handle_keyboard_event` cycles focus with Tab and passes key presses to the focused widget. `examples/basic_components.rs` shows the full loop.
 
 ## RON layouts
 
@@ -151,7 +153,7 @@ More detail is in [docs/theming.md](docs/theming.md).
 |---|---|
 | `Container` | Lays out children; optional style, padding and scrolling. |
 | `Label` | Text, with size, color, alignment and optional font. |
-| `Markdown` | Markdown as wrapped rich text: headings, lists, quotes, code blocks with a highlighting hook, tables; updates incrementally while text streams in. |
+| `Markdown` | Markdown as wrapped rich text: headings, lists, quotes, code blocks with a highlighting hook, tables; updates incrementally while text streams in; can shrink to its text for chat bubbles. |
 | `Button` | Clickable box that reports its `action` string. |
 | `TextInput` | Single-line text field with cursor, selection, clipboard and optional validation rules. |
 | `TextArea` | Multi-line text field that wraps, grows up to a maximum height and submits on Enter (configurable). |
@@ -165,7 +167,7 @@ More detail is in [docs/theming.md](docs/theming.md).
 | `Slider` | Value in a range. |
 | `ProgressBar` | Progress in a range. |
 | `ListView` | Scrollable list with a selection. |
-| `VirtualList` | Scrolling column of any widgets, drawing only the visible ones; sticks to the bottom for chat transcripts. |
+| `VirtualList` | Scrolling column of any widgets, drawing only the visible ones; sticks to the bottom for chat transcripts, selects and copies text across messages, scrolls with the keyboard. |
 | `Tree` | Expandable tree of nodes. |
 | `Tab` | Tab bar with one content widget per tab. |
 | `TabBar` | Tabs with status dots, badges and close buttons for switching sessions or agents; holds no content. |
@@ -177,9 +179,9 @@ More detail is in [docs/theming.md](docs/theming.md).
 | `Image` | Raster image loaded from a file path. |
 | `Icon` | Texture registered with the renderer under a name. |
 
-Further pages: [widget overview](docs/widgets/overview.md), [TextArea](docs/widgets/text_area.md), [Markdown](docs/widgets/markdown.md), [VirtualList](docs/widgets/virtual_list.md), [TabBar](docs/widgets/tab_bar.md), [dialogs and toasts](docs/overlays.md), [input, shortcuts and clipboard](docs/input.md), [Tab](docs/widgets/tab.md), [Tree](docs/widgets/tree.md), [DataGrid](docs/datagrid.md), [rich text markup](docs/rich_text.md).
+Further pages: [widget overview](docs/widgets/overview.md), [TextArea](docs/widgets/text_area.md), [Markdown](docs/widgets/markdown.md), [VirtualList](docs/widgets/virtual_list.md), [TabBar](docs/widgets/tab_bar.md), [dialogs, toasts, tooltips and menus](docs/overlays.md), [input, shortcuts and clipboard](docs/input.md), [the event loop](docs/app_loop.md), [fonts and fallback](docs/fonts.md), [Tab](docs/widgets/tab.md), [Tree](docs/widgets/tree.md), [DataGrid](docs/datagrid.md), [rich text markup](docs/rich_text.md).
 
-Text is drawn with `wgpu_text`. The renderer embeds the Liberation Sans family (regular, bold, italic, bold italic) and Liberation Mono (regular, bold), registered as `regular`, `bold`, `italic`, `bold-italic`, `mono` and `mono-bold`; rich text `<b>`, `<i>` and `<code>` switch between them. `gloomy_core::fonts` measures text with the same faces on the CPU, which is how the text area and Markdown widgets wrap text during layout. `GloomyRenderer::add_font` registers more fonts by name for widgets' `font` field. `svg_loader::load_svg_texture` rasterizes an SVG into a texture.
+Text is drawn with `wgpu_text`. The renderer embeds the Liberation Sans family (regular, bold, italic, bold italic) and Liberation Mono (regular, bold), registered as `regular`, `bold`, `italic`, `bold-italic`, `mono` and `mono-bold`; rich text `<b>`, `<i>` and `<code>` switch between them. `gloomy_core::fonts` measures text with the same faces on the CPU, which is how the text area and Markdown widgets wrap text during layout. Characters Liberation lacks (emoji, Chinese, Japanese, Korean, many symbols) are drawn with fallback fonts found on the system at runtime, emoji in color where a color emoji font is installed; see [docs/fonts.md](docs/fonts.md). `GloomyRenderer::add_font` registers more fonts by name for widgets' `font` field; text in them is measured with their own metrics. `svg_loader::load_svg_texture` rasterizes an SVG into a texture.
 
 ## Headless rendering and testing
 
@@ -209,7 +211,7 @@ Run any example with `cargo run --example <name>`. A few starting points:
 | `basic_components` | Input handling with buttons, a text input, a checkbox and a slider. |
 | `widgets_showcase` | Toggle switches, radio buttons, a dropdown and a progress bar. |
 | `theme_switcher` | Switching between the built-in themes at runtime. |
-| `chat_demo` | A chat client: agent tabs, Markdown transcript, growing composer, toasts and a dialog. |
+| `chat_demo` | A chat client: agent tabs, a Markdown transcript with message bubbles and emoji, a growing composer, toasts, tooltips, a right-click menu and a dialog; replies stream in from a background thread. |
 | `simple_datagrid` | DataGrid with sorting, multi-selection and column resizing. |
 | `dashboard_demo` | KPI cards in a grid. |
 | `grid_ui` | A calculator keypad laid out as a grid from RON. |
@@ -246,7 +248,8 @@ The repository's `rustfmt.toml` uses two-space indentation and a 79-column limit
 - Text is not clipped to its container in headless renders (`text_clipping_demo`).
 - `Divider` widgets do not appear in `divider_demo`.
 - DataGrid cell text sits below the vertical center of its row.
-- The checkbox check mark is drawn as U+2713, which the embedded Liberation Sans font does not contain, so checked boxes show a placeholder glyph.
+- The checkbox check mark is drawn as U+2713, which the embedded Liberation Sans font does not contain. It comes from a system fallback font where one has it, and shows as a placeholder box otherwise.
+- There is no text shaping: emoji joined with zero-width joiners, skin-tone modifiers and flags show as their parts, and Arabic or Indic text is not joined correctly.
 
 ## License
 

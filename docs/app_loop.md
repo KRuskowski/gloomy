@@ -1,0 +1,66 @@
+# The event loop: when windows redraw
+
+`GloomyApp` draws a window only when there is a reason to. When nothing happens, the event loop sleeps and the process uses no CPU. The reasons for a new frame are:
+
+- **Input.** Any window event other than a redraw (key presses, IME text, mouse moves and clicks, wheel, resize, focus changes) draws one frame after the callbacks ran.
+- **Animation.** The draw callback calls `win.request_redraw()` when something is still moving and needs the next frame, for example while `gloomy_core::tick` reports eased scrolling.
+- **Timers.** `win.redraw_at(instant)` and `win.redraw_after(duration)` ask for a frame at a later time: the next caret blink, the moment a toast expires, when a tooltip should appear. Of several requests the earliest wins; requests further out survive frames drawn in between.
+- **Wakeups from other threads.** `GloomyApp::waker()` returns a `Waker` that any thread can call; the loop wakes, runs the `on_wake` callback for each window and redraws.
+
+The draw callback receives `ctx.now` (the frame time) and `ctx.dt` (seconds since the window's previous frame). Because frames only come when needed, `dt` can be long after a quiet period; clamp it before feeding animations.
+
+## A typical draw callback
+
+```rust
+use std::time::Duration;
+
+let mut app = GloomyApp::new().with_title("chat");
+let waker = app.waker()?; // before run(), on the main thread
+
+// A background thread (a JSON-RPC connection, say) delivers events:
+std::thread::spawn(move || {
+  for event in connection.events() {
+    queue.push(event);   // a channel or a Mutex<Vec<_>>
+    waker.wake();        // make the window draw it
+  }
+});
+
+app
+  .on_draw(move |win, ctx| {
+    let dt = ctx.dt.min(0.1);
+    apply_new_events(&mut state);          // drain the queue
+    state.toasts.tick(dt);
+    if gloomy_core::tick(&mut state.ui, dt) {
+      win.request_redraw();                // eased scrolling continues
+    }
+    compute_layout(&mut state.ui, 0.0, 0.0, size.x, size.y);
+    render_ui(&state.ui, &mut win.renderer, ctx.device, ctx.queue, Some(&state.interaction), None);
+    win.update_text_input(&state.ui, &state.interaction); // IME position
+    // Timers for the next frame:
+    if let Some(t) = state.interaction.next_caret_change(ctx.now) {
+      win.redraw_at(t);
+    }
+    if let Some(s) = state.toasts.next_expiry() {
+      win.redraw_after(Duration::from_secs_f32(s));
+    }
+    if let Some(t) = state.tooltips.next_change(ctx.now) {
+      win.redraw_at(t);
+    }
+  })
+  .run()
+```
+
+`examples/chat_demo.rs` is a complete version: its canned replies come from a background thread through a `Waker`.
+
+## Caret blinking
+
+The caret of the focused text field is solid while the user types and for 500 ms after the last key press, then blinks with a 500 ms period. Ten seconds after the last input it stops blinking and stays on, so an idle window with a focused composer stops drawing too. The settings are in `InteractionState::caret` (`enabled`, `interval`, `timeout`); `next_caret_change(now)` returns the next moment the caret turns on or off, or `None` when it is not blinking. The headless driver turns blinking off so screenshots do not depend on timing.
+
+## Mouse cursor and input method
+
+- `gloomy_core::cursor::cursor_icon_at(&ui, overlay, &interaction, pos)` returns the cursor for a point: an I-beam over text fields and selectable text, a pointing hand over links, buttons and tabs, the default arrow elsewhere (and the I-beam while a selection is being dragged). Pass it to `win.set_cursor_icon(icon)` on every mouse move; repeated values are ignored.
+- `gloomy_core::text_area::ime_cursor_area(&ui, &interaction)` returns the caret rectangle of the focused text field. `win.update_text_input(&ui, &interaction)` uses it to enable the input method while a text field has focus and to place its candidate window at the caret.
+
+## Testing the schedule
+
+The decisions are made by `gloomy_app::FrameScheduler`, plain state with an explicit clock. Its unit tests run an event loop simulation on a fake clock and check, for example, that an idle window draws exactly one frame in a minute and that a blinking caret draws about twenty frames and then stops.

@@ -6,6 +6,18 @@ All notable changes to Gloomy are listed here, newest first. Gloomy is in early 
 
 ### Added
 
+- Emoji, Chinese, Japanese and Korean text and many symbols now appear instead of empty boxes. Gloomy looks for suitable fonts installed on the computer (such as Noto Color Emoji or Noto Sans CJK) and uses them for the characters its built-in fonts lack. Emoji appear in color when a color emoji font is installed. Applications can also ship their own fallback fonts so text looks the same everywhere (`fonts::add_fallback_font`), or switch the search off (`GLOOMY_SYSTEM_FONTS=0`).
+- Windows can now be woken from a background task, for example when a message arrives from a server, so the new content appears right away (`GloomyApp::waker`).
+- The text cursor in text fields blinks. It stays solid while you type, starts blinking half a second after you stop, and stops blinking after ten seconds without input.
+- The input method window for Chinese, Japanese and other languages opens right next to the text cursor instead of in a corner of the screen.
+- The mouse pointer changes shape: a text cursor over text fields and text you can select, a pointing hand over links and buttons.
+- Chat messages can be shown as bubbles that are only as wide as their text: short messages get small bubbles (for example on the right for the user's own messages), long ones wrap at a chosen share of the width (`Markdown` settings `fit_width` and `max_width_fraction`).
+- Text can be selected across several chat messages at once: drag from one message into another, then copy with Ctrl+C; the messages are copied in order. Ctrl+A selects the whole conversation.
+- The conversation can be scrolled with the keyboard once you have clicked into it: Page Up and Page Down by a page, Home to the start, End to the newest message, and the arrow keys a little at a time.
+- Tooltips: short help texts that appear next to the mouse pointer when it rests on a button for a moment (`overlay::Tooltips`).
+- A right-click menu for text, with "Copy", "Select all" and "Copy code block" (`overlay::ContextMenu`, `text_area::context_menu_at`).
+- Links in messages can be opened in the web browser when the application chooses to (`links::open_url`). Only web and e-mail links are accepted, and nothing is ever opened automatically.
+- The chat demo shows the new features: an emoji in a message, narrow message bubbles on the right, a tooltip on the Send button, a right-click menu, and replies that arrive from a background task.
 - A tab bar (`TabBar`) for switching between agents or sessions. Each tab can show a colored status dot (working, needs attention, failed, done), a badge such as an unread count, and a close button. Long names are shortened with "…".
 - Pop-up notifications ("toasts") that appear in a corner and disappear on their own, and confirmation dialogs that dim the rest of the window. Both are drawn above everything else, so text underneath no longer shows through.
 - A chat client example (`chat_demo`) that combines all of the above in the Psychotropic theme. It can also save a picture of itself without opening a window.
@@ -24,6 +36,14 @@ All notable changes to Gloomy are listed here, newest first. Gloomy is in early 
 
 ### Changed
 
+- **Breaking:** windows no longer redraw continuously. A window now draws a new picture only after input, when a timer the application set runs out, when the application asks for the next frame, or when a background task wakes it. When nothing changes, the application uses no processor time. Programs that animate something must ask for the next frame (`GloomyWindow::request_redraw`) or set a timer (`redraw_at`, `redraw_after`); programs that receive data in the background should wake the window (`GloomyApp::waker`).
+- **Breaking:** the Markdown widget has two new settings (`fit_width`, `max_width_fraction`). Code that spells out every setting of a Markdown widget must add them; files and code that leave settings out are not affected.
+- **Breaking:** font faces (`FontFace`) can now also be fonts the application added (`FontFace::Custom`). Programs that handle every kind of face in a `match` must add a case for it.
+- **Breaking:** the interaction state has new parts for the blinking cursor and for selections across messages (`caret`, `list_selections`). Code that builds an `InteractionState` field by field must add them; `InteractionState::new()` and `default()` are not affected.
+- **Breaking:** text in Markdown messages inside a scrolling message list is now selected for the whole list (it can span messages) and kept in `list_selections` instead of `text_selections`.
+- Layouts now notice every change on their own. Before, after changing text or adding widgets, programs had to call `mark_dirty()` first or parts of the screen kept their old positions; the call is no longer needed and does no harm.
+- Messages in a long conversation that change while scrolled out of view are now measured again automatically, so the list no longer needs to be told about them (`invalidate`).
+- Fonts added with `add_font` are now measured with their own letter widths, so text in them wraps at the right place (it used to wrap as if it were set in Liberation Sans). Drawing text in such a font no longer risks a crash, and the font works in dialogs and pop-ups too.
 - **Breaking:** there are new kinds of widgets (`TextArea`, `Markdown`, `VirtualList`, `TabBar`). Programs that handle every kind of widget in a `match` must add cases for them (or a catch-all).
 - **Breaking:** rich text styles (`TextStyle`) have new settings (strikethrough, monospace, background, link). Code that spells out every setting must add them or end with `..Default::default()`. Saved styles in RON files still load.
 - **Breaking:** text fields now keep their cursor and selection in the interaction state; key presses for text fields should go through `handle_input_event` (the old `handle_keyboard_event` still works for plain typing).

@@ -25,6 +25,7 @@ use crate::style::{BoxStyle, ButtonStyle};
 use crate::theme::Theme;
 use crate::widget::{Color, Widget};
 use glam::Vec2;
+use std::time::{Duration, Instant};
 
 /// Action reported when the modal scrim is clicked.
 pub const SCRIM_ACTION: &str = "modal:scrim";
@@ -314,6 +315,19 @@ impl ToastQueue {
     self.toasts.is_empty()
   }
 
+  /// Seconds until the next toast expires, so the application can draw
+  /// a frame then (`GloomyWindow::redraw_after`). `None` when no toast
+  /// is counting down.
+  pub fn next_expiry(&self) -> Option<f32> {
+    self
+      .toasts
+      .iter()
+      .map(|t| t.remaining)
+      .filter(|r| r.is_finite())
+      .fold(None, |m: Option<f32>, r| Some(m.map_or(r, |m| m.min(r))))
+      .map(|r| r.max(0.0))
+  }
+
   /// An overlay layer of `size` with the visible toasts stacked in the
   /// bottom-right corner, or `None` when there are none.
   pub fn layer(&self, size: Vec2, theme: &Theme) -> Option<Widget> {
@@ -333,6 +347,273 @@ impl ToastQueue {
       bottom -= 10.0;
     }
     Some(free_layout(children, size))
+  }
+}
+
+/// Puts several overlay layers (toasts, a tooltip, a menu, a dialog)
+/// into one layer of `size`, later ones on top. `None` when there are
+/// none.
+pub fn stack(layers: Vec<Widget>, size: Vec2) -> Option<Widget> {
+  match layers.len() {
+    0 => None,
+    1 => layers.into_iter().next(),
+    _ => Some(free_layout(layers, size)),
+  }
+}
+
+// ── Tooltips ─────────────────────────────────────────────────────────
+
+/// Short help texts that appear next to the pointer after it rests on a
+/// widget for a moment.
+///
+/// Register texts by the action `hit_test` reports for a widget (a
+/// button's action, a tab's action), report every pointer move with
+/// [`hover`](Self::hover), and add [`layer`](Self::layer) to the overlay.
+/// While a tooltip is pending, [`next_change`](Self::next_change) says
+/// when to draw the frame that shows it.
+#[derive(Debug, Clone)]
+pub struct Tooltips {
+  texts: std::collections::HashMap<String, String>,
+  /// How long the pointer rests before the tooltip shows.
+  pub delay: Duration,
+  /// Widest a tooltip gets before its text wraps.
+  pub max_width: f32,
+  /// Hovered action, since when, where the pointer was, and whether it
+  /// was dismissed.
+  hover: Option<(String, Instant, Vec2, bool)>,
+}
+
+impl Default for Tooltips {
+  fn default() -> Self {
+    Self {
+      texts: Default::default(),
+      delay: Duration::from_millis(600),
+      max_width: 300.0,
+      hover: None,
+    }
+  }
+}
+
+impl Tooltips {
+  /// No tooltips yet.
+  pub fn new() -> Self {
+    Self::default()
+  }
+
+  /// Shows `text` (Markdown) for the widget whose action is `action`.
+  pub fn set(&mut self, action: impl Into<String>, text: impl Into<String>) {
+    self.texts.insert(action.into(), text.into());
+  }
+
+  /// Removes the tooltip of `action`.
+  pub fn remove(&mut self, action: &str) {
+    self.texts.remove(action);
+  }
+
+  /// The tooltip text of `action`, if it has one.
+  pub fn text_for(&self, action: &str) -> Option<&str> {
+    self.texts.get(action).map(String::as_str)
+  }
+
+  /// Reports the pointer: what it hovers (the action `hit_test`
+  /// returned, if any) and where, at time `now`. Moving to another
+  /// widget restarts the delay.
+  pub fn hover(&mut self, action: Option<&str>, pos: Vec2, now: Instant) {
+    let action = action.filter(|a| self.texts.contains_key(*a));
+    match (action, &mut self.hover) {
+      (Some(a), Some((h, since, at, dismissed))) if h == a => {
+        // Same widget: the tooltip follows the pointer until it shows.
+        if !*dismissed && now.saturating_duration_since(*since) < self.delay {
+          *at = pos;
+        }
+      }
+      (Some(a), _) => self.hover = Some((a.to_string(), now, pos, false)),
+      (None, _) => self.hover = None,
+    }
+  }
+
+  /// Hides the tooltip until the pointer moves to another widget. Call
+  /// it on clicks and key presses.
+  pub fn dismiss(&mut self) {
+    if let Some(h) = &mut self.hover {
+      h.3 = true;
+    }
+  }
+
+  /// The tooltip showing at `now` and the pointer position it belongs
+  /// to.
+  pub fn visible(&self, now: Instant) -> Option<(&str, Vec2)> {
+    let (action, since, pos, dismissed) = self.hover.as_ref()?;
+    if *dismissed || now.saturating_duration_since(*since) < self.delay {
+      return None;
+    }
+    Some((self.texts.get(action)?.as_str(), *pos))
+  }
+
+  /// When a pending tooltip appears; `None` when none is pending.
+  pub fn next_change(&self, now: Instant) -> Option<Instant> {
+    let (_, since, _, dismissed) = self.hover.as_ref()?;
+    let at = *since + self.delay;
+    (!*dismissed && at > now).then_some(at)
+  }
+
+  /// An overlay layer of `size` with the tooltip showing at `now`, or
+  /// `None`. The card sits below and to the right of the pointer and
+  /// stays inside the window. It takes no clicks.
+  pub fn layer(
+    &self,
+    now: Instant,
+    size: Vec2,
+    theme: &Theme,
+  ) -> Option<Widget> {
+    let (text, pos) = self.visible(now)?;
+    let c = &theme.colors;
+    let mut md = Widget::markdown(text);
+    if let Widget::Markdown { style, fit_width, .. } = &mut md {
+      let mut s = crate::markdown::MarkdownStyle::from_theme(theme);
+      s.font_size = 12.5;
+      s.line_height = 1.35;
+      s.text = c.text;
+      *style = s;
+      *fit_width = true;
+    }
+    let mut card = Widget::container();
+    if let Widget::Container { layout, children, padding, style, .. } =
+      &mut card
+    {
+      *layout = Layout {
+        direction: Direction::Column,
+        align_items: Align::Stretch,
+        ..Layout::default()
+      };
+      *padding = 7.0;
+      *style = BoxStyle::fill(c.surface)
+        .with_radius(6.0)
+        .with_border(c.border, 1.0)
+        .with_shadow((0.0, 4.0), 12.0, (0.0, 0.0, 0.0, 0.45));
+      *children = vec![md];
+    }
+    let max = self.max_width.min(size.x - 8.0).max(40.0);
+    let w = crate::layout_engine::intrinsic_width(&card, max);
+    let h = measure_height(&card, w);
+    let mut x = pos.x + 12.0;
+    let mut y = pos.y + 22.0;
+    if x + w > size.x - 4.0 {
+      x = (size.x - 4.0 - w).max(4.0);
+    }
+    if y + h > size.y - 4.0 {
+      y = (pos.y - h - 8.0).max(4.0);
+    }
+    set_bounds(&mut card, x.round(), y.round(), w, h);
+    Some(free_layout(vec![card], size))
+  }
+}
+
+// ── Context menu ─────────────────────────────────────────────────────
+
+/// Action reported for a click outside an open context menu: close it.
+pub const MENU_DISMISS_ACTION: &str = "menu:dismiss";
+
+/// One entry of a [`ContextMenu`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct MenuItem {
+  pub label: String,
+  /// Reported by `hit_test` when the entry is clicked.
+  pub action: String,
+}
+
+impl MenuItem {
+  /// An entry showing `label` that reports `action`.
+  pub fn new(label: impl Into<String>, action: impl Into<String>) -> Self {
+    Self { label: label.into(), action: action.into() }
+  }
+}
+
+/// A small menu at the pointer, such as the right-click menu of a chat
+/// message (`text_area::context_menu_at` builds its entries).
+///
+/// Keep it in application state while open and add
+/// [`layer`](Self::layer) to the overlay. A click on an entry reports
+/// the entry's action; a click anywhere else reports
+/// [`MENU_DISMISS_ACTION`]. Either way, close the menu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContextMenu {
+  /// Where the menu was opened (its top-left corner, if it fits).
+  pub pos: Vec2,
+  pub items: Vec<MenuItem>,
+  /// Menu width.
+  pub width: f32,
+}
+
+impl ContextMenu {
+  /// A menu with `items` opened at `pos`.
+  pub fn new(pos: Vec2, items: Vec<MenuItem>) -> Self {
+    let longest = items
+      .iter()
+      .map(|i| {
+        crate::fonts::measure(crate::fonts::FontFace::Sans, 13.0, &i.label)
+      })
+      .fold(0.0, f32::max);
+    Self { pos, items, width: (longest + 36.0).max(150.0) }
+  }
+
+  /// Whether `action` is one of the entries.
+  pub fn contains(&self, action: &str) -> bool {
+    self.items.iter().any(|i| i.action == action)
+  }
+
+  /// The overlay layer of `size` with the menu: a click catcher over
+  /// the window and the menu card on top, kept inside the window.
+  pub fn layer(&self, size: Vec2, theme: &Theme) -> Widget {
+    let c = &theme.colors;
+    let row_h = 28.0;
+    let pad = 4.0;
+    let w = self.width.min(size.x - 8.0);
+    let h = self.items.len() as f32 * row_h + pad * 2.0;
+    let x = self.pos.x.min(size.x - w - 4.0).max(4.0);
+    let y = if self.pos.y + h > size.y - 4.0 {
+      (self.pos.y - h).max(4.0)
+    } else {
+      self.pos.y
+    };
+    let none = (0.0, 0.0, 0.0, 0.0);
+    let mut catcher = flat_button(MENU_DISMISS_ACTION, "", none, none);
+    set_bounds(&mut catcher, 0.0, 0.0, size.x, size.y);
+
+    let mut children = Vec::new();
+    for (i, item) in self.items.iter().enumerate() {
+      let top = pad + i as f32 * row_h;
+      let mut b = flat_button(&item.action, "", none, none);
+      if let Widget::Button { style, .. } = &mut b {
+        style.hover = BoxStyle::fill(c.hover).with_radius(4.0);
+        style.active = BoxStyle::fill(c.active).with_radius(4.0);
+      }
+      set_bounds(&mut b, pad, top, w - pad * 2.0, row_h);
+      let mut label = Widget::label(&item.label);
+      if let Widget::Label { size: s, color, .. } = &mut label {
+        *s = 13.0;
+        *color = c.text;
+      }
+      let m = crate::fonts::line_metrics(crate::fonts::FontFace::Sans, 13.0);
+      let ly = top + (row_h - (m.ascent + m.descent)) * 0.5;
+      set_bounds(&mut label, pad + 12.0, ly, w - pad * 2.0 - 12.0, row_h);
+      children.push(b);
+      children.push(label);
+    }
+    let mut card = Widget::container();
+    if let Widget::Container { layout, children: ch, style, id, .. } =
+      &mut card
+    {
+      *id = Some("menu:card".into());
+      *layout = Layout { direction: Direction::None, ..Layout::default() };
+      *style = BoxStyle::fill(c.surface)
+        .with_radius(8.0)
+        .with_border(c.border, 1.0)
+        .with_shadow((0.0, 6.0), 16.0, (0.0, 0.0, 0.0, 0.5));
+      *ch = children;
+    }
+    set_bounds(&mut card, x.round(), y.round(), w, h);
+    free_layout(vec![catcher, card], size)
   }
 }
 
@@ -406,6 +687,19 @@ mod tests {
     assert!(q.handle_action(&format!("toast:dismiss:{b}")));
     assert!(q.is_empty());
     assert!(!q.handle_action("other"));
+  }
+
+  #[test]
+  fn next_expiry_is_the_soonest_finite_toast() {
+    let mut q = ToastQueue::new();
+    assert_eq!(q.next_expiry(), None);
+    q.push("sticky", ToastKind::Info, f32::INFINITY);
+    assert_eq!(q.next_expiry(), None);
+    q.push("a", ToastKind::Info, 5.0);
+    q.push("b", ToastKind::Info, 2.0);
+    assert_eq!(q.next_expiry(), Some(2.0));
+    q.tick(1.5);
+    assert_eq!(q.next_expiry(), Some(0.5));
   }
 
   #[test]

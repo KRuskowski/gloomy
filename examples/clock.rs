@@ -293,9 +293,6 @@ fn main() -> anyhow::Result<()> {
       let width = win.config.width as f32 / scale;
       let height = win.config.height as f32 / scale;
 
-      // Invalidate layout caches — children change each frame.
-      s.ui.mark_dirty();
-
       // Root container must have explicit bounds for flex.
       if let Widget::Container { bounds, .. } = &mut s.ui {
         bounds.width = width;
@@ -312,6 +309,10 @@ fn main() -> anyhow::Result<()> {
         Some(&interaction),
         None,
       );
+      // The window only redraws when something happens; wake it when the
+      // minute shown changes.
+      let to_next_minute = 60 - now.timestamp().rem_euclid(60) as u64;
+      win.redraw_after(std::time::Duration::from_secs(to_next_minute));
     })
     .run()
 }

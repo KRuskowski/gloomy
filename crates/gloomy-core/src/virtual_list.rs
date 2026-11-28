@@ -21,13 +21,16 @@
 //! frames (mutate `items` in place) or carry `state` over when you
 //! rebuild the tree.
 
+use crate::interaction::InteractionState;
 use crate::layout_engine::measure_height;
+use crate::markdown::{DocPos, MarkdownDocument};
 use crate::paint;
 use crate::style::BoxStyle;
 use crate::ui::RenderContext;
 use crate::widget::{Color, Widget, WidgetBounds};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
 /// Width reserved on the right for the scrollbar.
@@ -111,6 +114,9 @@ pub struct VirtualListState {
   pub stuck: bool,
   heights: Vec<f32>,
   dirty: Vec<bool>,
+  /// Content fingerprint of each item when it was last measured, so a
+  /// change while scrolled out of view is noticed.
+  fingerprints: Vec<u64>,
   measured_width: f32,
   viewport_h: f32,
   content_h: f32,
@@ -129,6 +135,7 @@ impl Default for VirtualListState {
       stuck: true,
       heights: Vec::new(),
       dirty: Vec::new(),
+      fingerprints: Vec::new(),
       measured_width: -1.0,
       viewport_h: 0.0,
       content_h: 0.0,
@@ -175,8 +182,11 @@ impl VirtualListState {
     self.heights.len().saturating_sub(self.seen)
   }
 
-  /// Marks item `i` for re-measuring at the next layout. Needed only
-  /// when an item changes while scrolled out of view.
+  /// Marks item `i` for re-measuring at the next layout. Rarely needed:
+  /// changes to an item's text, sizes or children are noticed on their
+  /// own, even while it is scrolled out of view. Use it after changing
+  /// only an item's style (a different font size in a `MarkdownStyle`,
+  /// say).
   pub fn invalidate(&mut self, i: usize) {
     if let Some(d) = self.dirty.get_mut(i) {
       *d = true;
@@ -266,6 +276,16 @@ pub(crate) fn layout_list(widget: &mut Widget) {
   let n = items.len();
   state.heights.resize(n, 0.0);
   state.dirty.resize(n, true);
+  state.fingerprints.resize(n, 0);
+  // Items whose content changed since they were measured, wherever they
+  // are, so applications need not invalidate them by hand.
+  for (i, item) in items.iter().enumerate() {
+    let fp = fingerprint(item);
+    if fp != state.fingerprints[i] {
+      state.fingerprints[i] = fp;
+      state.dirty[i] = true;
+    }
+  }
   if n > 0 {
     // The last item is usually the one still streaming in.
     state.dirty[n - 1] = true;
@@ -433,12 +453,25 @@ pub(crate) fn render_list(widget: &Widget, ctx: &mut RenderContext) {
   let scissor = paint::scissor_for(ctx, pos.x, pos.y, size.x, size.y);
   ctx.push_scissor(Some(scissor));
   let old = ctx.offset;
+  let old_scope = ctx.selection_scope.take();
+  let selection = ctx
+    .interaction
+    .and_then(|i| i.list_selections.get(id))
+    .filter(|s| !s.is_empty())
+    .map(|s| s.ordered());
   ctx.offset = pos;
   for i in state.visible_range() {
     if let Some(item) = items.get(i) {
+      ctx.selection_scope = selection.map(|(start, end)| SelectionScope {
+        start,
+        end,
+        item: i,
+        next_part: 0,
+      });
       crate::ui::render_widget(item, ctx);
     }
   }
+  ctx.selection_scope = old_scope;
   ctx.offset = old;
 
   let max = state.max_scroll();
@@ -512,6 +545,602 @@ pub(crate) fn render_list(widget: &Widget, ctx: &mut RenderContext) {
     );
   }
   ctx.pop_scissor();
+}
+
+// ── Change detection ─────────────────────────────────────────────────
+
+fn hash_f32(h: &mut impl Hasher, v: f32) {
+  v.to_bits().hash(h);
+}
+
+fn hash_opt(h: &mut impl Hasher, v: Option<f32>) {
+  v.map(f32::to_bits).hash(h);
+}
+
+/// Hashes what decides a widget's height: its text, sizes and children.
+fn hash_widget(w: &Widget, h: &mut impl Hasher) {
+  std::mem::discriminant(w).hash(h);
+  match w {
+    Widget::Container {
+      width,
+      height,
+      padding,
+      layout,
+      children,
+      flex,
+      ..
+    } => {
+      hash_opt(h, *width);
+      hash_opt(h, *height);
+      hash_f32(h, *padding);
+      hash_f32(h, *flex);
+      std::mem::discriminant(&layout.direction).hash(h);
+      if let crate::layout::Direction::Grid { columns } = layout.direction {
+        columns.hash(h);
+      }
+      hash_f32(h, layout.spacing);
+      std::mem::discriminant(&layout.align_items).hash(h);
+      children.len().hash(h);
+      for c in children {
+        hash_widget(c, h);
+      }
+    }
+    Widget::Markdown {
+      source,
+      style,
+      width,
+      fit_width,
+      max_width_fraction,
+      ..
+    } => {
+      source.hash(h);
+      hash_f32(h, style.font_size);
+      hash_f32(h, style.line_height);
+      hash_f32(h, style.block_spacing);
+      hash_opt(h, *width);
+      fit_width.hash(h);
+      hash_f32(h, *max_width_fraction);
+    }
+    Widget::Label { text, size, width, height, font, .. } => {
+      text.hash(h);
+      hash_f32(h, *size);
+      hash_f32(h, *width);
+      hash_f32(h, *height);
+      font.hash(h);
+    }
+    Widget::Button { text, width, height, .. } => {
+      text.hash(h);
+      hash_opt(h, *width);
+      hash_opt(h, *height);
+    }
+    Widget::TextArea {
+      value,
+      font_size,
+      monospace,
+      min_lines,
+      max_lines,
+      width,
+      height,
+      ..
+    } => {
+      value.hash(h);
+      hash_f32(h, *font_size);
+      monospace.hash(h);
+      min_lines.hash(h);
+      max_lines.hash(h);
+      hash_opt(h, *width);
+      hash_opt(h, *height);
+    }
+    Widget::VirtualList { items, height, .. } => {
+      items.len().hash(h);
+      hash_opt(h, *height);
+    }
+    other => {
+      let (fw, fh) = crate::layout_engine::get_fixed_size(other);
+      hash_f32(h, fw);
+      hash_f32(h, fh);
+    }
+  }
+}
+
+/// A fingerprint of everything that decides `item`'s height. Two items
+/// with the same fingerprint measure the same at the same width.
+pub fn fingerprint(item: &Widget) -> u64 {
+  let mut h = FastHasher(0);
+  hash_widget(item, &mut h);
+  h.finish()
+}
+
+/// A fast, non-cryptographic hasher (the multiply-rotate scheme of
+/// rustc's FxHasher) that reads eight bytes at a time. Every item of a
+/// list is fingerprinted on every layout, so long transcripts need this
+/// to be cheap; collisions only risk a missed re-measure.
+struct FastHasher(u64);
+
+impl FastHasher {
+  const K: u64 = 0x51_7c_c1_b7_27_22_0a_95;
+
+  fn add(&mut self, word: u64) {
+    self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(Self::K);
+  }
+}
+
+impl Hasher for FastHasher {
+  fn write(&mut self, bytes: &[u8]) {
+    self.add(bytes.len() as u64);
+    let mut chunks = bytes.chunks_exact(8);
+    for c in &mut chunks {
+      self.add(u64::from_le_bytes(c.try_into().expect("8 bytes")));
+    }
+    let rest = chunks.remainder();
+    if !rest.is_empty() {
+      let mut buf = [0u8; 8];
+      buf[..rest.len()].copy_from_slice(rest);
+      self.add(u64::from_le_bytes(buf));
+    }
+  }
+
+  fn write_u64(&mut self, n: u64) {
+    self.add(n);
+  }
+
+  fn finish(&self) -> u64 {
+    self.0
+  }
+}
+
+// ── Selection across items ───────────────────────────────────────────
+
+/// A position in the selectable text of a `VirtualList`: an item, a
+/// `Markdown` widget inside it (its index among the item's Markdown
+/// widgets, in tree order), and a position in that widget's text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub struct ListPos {
+  pub item: usize,
+  pub part: usize,
+  pub pos: DocPos,
+}
+
+/// A text selection spanning the messages of a `VirtualList`, kept in
+/// `InteractionState::list_selections` by list id.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ListSelection {
+  pub anchor: ListPos,
+  pub cursor: ListPos,
+  /// The pointer is held down.
+  pub dragging: bool,
+}
+
+impl ListSelection {
+  /// Whether nothing is selected.
+  pub fn is_empty(&self) -> bool {
+    self.anchor == self.cursor
+  }
+
+  /// Start and end, in reading order.
+  pub fn ordered(&self) -> (ListPos, ListPos) {
+    if self.anchor <= self.cursor {
+      (self.anchor, self.cursor)
+    } else {
+      (self.cursor, self.anchor)
+    }
+  }
+}
+
+/// While rendering a list item: which part of a list selection falls on
+/// it. Set by the list, read by the Markdown widgets inside the item.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SelectionScope {
+  pub start: ListPos,
+  pub end: ListPos,
+  /// The item being drawn.
+  pub item: usize,
+  /// Index of the next Markdown widget drawn in the item.
+  pub next_part: usize,
+}
+
+impl SelectionScope {
+  /// The selected range of Markdown part `part` of the current item, if
+  /// any of it is selected. `end_of` is the end position of that part.
+  pub fn range_for(
+    &self,
+    part: usize,
+    end_of: DocPos,
+  ) -> Option<(DocPos, DocPos)> {
+    let key = (self.item, part);
+    let s = (self.start.item, self.start.part);
+    let e = (self.end.item, self.end.part);
+    if key < s || key > e {
+      return None;
+    }
+    let a = if key == s { self.start.pos } else { DocPos::default() };
+    let b = if key == e { self.end.pos } else { end_of };
+    (a != b).then_some((a, b))
+  }
+}
+
+/// The Markdown widgets of `item`, in tree order (not looking into
+/// nested lists).
+pub fn markdown_parts(item: &Widget) -> Vec<&Widget> {
+  fn walk<'a>(w: &'a Widget, out: &mut Vec<&'a Widget>) {
+    match w {
+      Widget::Markdown { .. } => out.push(w),
+      Widget::Container { children, .. } => {
+        children.iter().for_each(|c| walk(c, out))
+      }
+      _ => {}
+    }
+  }
+  let mut out = Vec::new();
+  walk(item, &mut out);
+  out
+}
+
+/// The Markdown widgets of `item` with the window position of their
+/// top-left corners, in the same order as [`markdown_parts`].
+/// `list_origin` is where the list's top-left corner is.
+fn parts_with_origin<'a>(
+  item: &'a Widget,
+  list_origin: Vec2,
+  interaction: &InteractionState,
+) -> Vec<(&'a Widget, Vec2)> {
+  let mut out = Vec::new();
+  crate::text_area::walk_with_origin(
+    item,
+    list_origin,
+    interaction,
+    &mut |w, origin| match w {
+      Widget::Markdown { bounds, .. } => {
+        out.push((w, origin + Vec2::new(bounds.x, bounds.y)));
+        false
+      }
+      Widget::VirtualList { .. } | Widget::Tab { .. } => false,
+      _ => true,
+    },
+  );
+  out
+}
+
+fn doc_of(w: &Widget) -> Option<std::cell::Ref<'_, MarkdownDocument>> {
+  match w {
+    Widget::Markdown { cache, .. } => Some(cache.0.borrow()),
+    _ => None,
+  }
+}
+
+/// The innermost `VirtualList` under `pos`, with the window position of
+/// its top-left corner.
+pub(crate) fn list_at<'a>(
+  root: &'a Widget,
+  interaction: &InteractionState,
+  pos: Vec2,
+) -> Option<(&'a Widget, Vec2)> {
+  let mut out = None;
+  crate::text_area::walk_with_origin(
+    root,
+    Vec2::ZERO,
+    interaction,
+    &mut |w, origin| {
+      if let Widget::VirtualList { bounds, .. } = w {
+        let p = origin + Vec2::new(bounds.x, bounds.y);
+        if pos.x >= p.x
+          && pos.y >= p.y
+          && pos.x <= p.x + bounds.width
+          && pos.y <= p.y + bounds.height
+        {
+          out = Some((w, p));
+        }
+      }
+      true
+    },
+  );
+  out
+}
+
+/// The list with `id` and the window position of its top-left corner.
+pub(crate) fn list_by_id<'a>(
+  root: &'a Widget,
+  interaction: &InteractionState,
+  id: &str,
+) -> Option<(&'a Widget, Vec2)> {
+  let mut out = None;
+  crate::text_area::walk_with_origin(
+    root,
+    Vec2::ZERO,
+    interaction,
+    &mut |w, origin| {
+      if out.is_some() {
+        return false;
+      }
+      if let Widget::VirtualList { id: wid, bounds, .. } = w {
+        if wid == id {
+          out = Some((w, origin + Vec2::new(bounds.x, bounds.y)));
+        }
+      }
+      true
+    },
+  );
+  out
+}
+
+/// Whether `pos` is over selectable text of a list (a Markdown widget in
+/// a visible item).
+pub(crate) fn selectable_at(
+  root: &Widget,
+  interaction: &InteractionState,
+  pos: Vec2,
+) -> bool {
+  let Some((list, origin)) = list_at(root, interaction, pos) else {
+    return false;
+  };
+  let Widget::VirtualList { items, state, .. } = list else { return false };
+  state.visible_range().any(|i| {
+    items.get(i).is_some_and(|item| {
+      parts_with_origin(item, origin, interaction).iter().any(|(md, p)| {
+        let b = md.bounds();
+        pos.x >= p.x
+          && pos.y >= p.y
+          && pos.x <= p.x + b.width
+          && pos.y <= p.y + b.height
+      })
+    })
+  })
+}
+
+/// The Markdown widget of a list message under `pos`, with the window
+/// position of its top-left corner.
+pub(crate) fn markdown_in_list_at<'a>(
+  root: &'a Widget,
+  interaction: &InteractionState,
+  pos: Vec2,
+) -> Option<(&'a Widget, Vec2)> {
+  let (list, origin) = list_at(root, interaction, pos)?;
+  let Widget::VirtualList { items, state, .. } = list else { return None };
+  state.visible_range().find_map(|i| {
+    let item = items.get(i)?;
+    parts_with_origin(item, origin, interaction).into_iter().find(|(md, p)| {
+      let b = md.bounds();
+      pos.x >= p.x
+        && pos.y >= p.y
+        && pos.x <= p.x + b.width
+        && pos.y <= p.y + b.height
+    })
+  })
+}
+
+/// The text position in `list` (top-left at `origin`) nearest to `pos`.
+/// Points above or below the viewport map to the nearest visible item.
+fn list_pos_at(
+  list: &Widget,
+  origin: Vec2,
+  interaction: &InteractionState,
+  pos: Vec2,
+) -> Option<ListPos> {
+  let Widget::VirtualList { items, state, bounds, .. } = list else {
+    return None;
+  };
+  let y = pos.y.clamp(origin.y, origin.y + bounds.height);
+  let mut best: Option<(f32, ListPos)> = None;
+  for i in state.visible_range() {
+    let Some(item) = items.get(i) else { continue };
+    let parts = parts_with_origin(item, origin, interaction);
+    for (part, (md, p)) in parts.into_iter().enumerate() {
+      let b = md.bounds();
+      let dy = if y < p.y {
+        p.y - y
+      } else if y > p.y + b.height {
+        y - p.y - b.height
+      } else {
+        0.0
+      };
+      let dx = if pos.x < p.x {
+        p.x - pos.x
+      } else if pos.x > p.x + b.width {
+        pos.x - p.x - b.width
+      } else {
+        0.0
+      };
+      let d = dy * 4.0 + dx;
+      if best.is_some_and(|(bd, _)| d >= bd) {
+        continue;
+      }
+      let Some(doc) = doc_of(md) else { continue };
+      let local = Vec2::new(pos.x, y) - p;
+      if let Some(dp) = doc.position_at(local) {
+        best = Some((d, ListPos { item: i, part, pos: dp }));
+      }
+    }
+  }
+  best.map(|(_, p)| p)
+}
+
+/// The end position of the last selectable text in `items`.
+fn list_end(items: &[Widget]) -> Option<ListPos> {
+  items.iter().enumerate().rev().find_map(|(i, item)| {
+    let parts = markdown_parts(item);
+    let part = parts.len().checked_sub(1)?;
+    let pos = doc_of(parts[part])?.end_position();
+    Some(ListPos { item: i, part, pos })
+  })
+}
+
+/// The plain text of `sel` in `items`: parts of one message are joined
+/// with a blank line, and so are messages.
+pub fn selection_text(items: &[Widget], sel: &ListSelection) -> String {
+  let (start, end) = sel.ordered();
+  let mut out: Vec<String> = Vec::new();
+  let span = items.iter().enumerate().skip(start.item);
+  for (i, item) in span.take(end.item + 1 - start.item) {
+    for (part, md) in markdown_parts(item).into_iter().enumerate() {
+      let key = (i, part);
+      if key < (start.item, start.part) || key > (end.item, end.part) {
+        continue;
+      }
+      let Some(doc) = doc_of(md) else { continue };
+      let a = if key == (start.item, start.part) {
+        start.pos
+      } else {
+        DocPos::default()
+      };
+      let b =
+        if key == (end.item, end.part) { end.pos } else { doc.end_position() };
+      let text = doc.text_between(a, b);
+      if !text.is_empty() {
+        out.push(text);
+      }
+    }
+  }
+  out.join("\n\n")
+}
+
+/// Pointer input over lists: pressing on a message focuses the list and
+/// starts a selection that can be dragged into other messages;
+/// double-click selects a word, Shift+click extends. Returns `None` for
+/// events that are not about a list.
+pub(crate) fn list_pointer(
+  root: &Widget,
+  interaction: &mut InteractionState,
+  event: crate::text_area::PointerEvent,
+) -> Option<bool> {
+  use crate::text_area::PointerEvent;
+  match event {
+    PointerEvent::Down { pos, mods, time_ms } => {
+      let (list, origin) = list_at(root, interaction, pos)?;
+      let Widget::VirtualList { id, items, .. } = list else { return None };
+      let id = id.clone();
+      interaction.text_selections.clear();
+      interaction.list_selections.retain(|k, _| *k == id);
+      interaction.focused_id = Some(id.clone());
+      let double = interaction.check_double_click(&id, time_ms);
+      let Some(p) = list_pos_at(list, origin, interaction, pos) else {
+        interaction.list_selections.remove(&id);
+        return Some(true);
+      };
+      let sel = interaction.list_selections.entry(id).or_default();
+      if double {
+        let md = markdown_parts(&items[p.item])[p.part];
+        if let Some(doc) = doc_of(md) {
+          let (a, b) = doc.word_at(p.pos);
+          *sel = ListSelection {
+            anchor: ListPos { pos: a, ..p },
+            cursor: ListPos { pos: b, ..p },
+            dragging: false,
+          };
+        }
+      } else if mods.shift {
+        sel.cursor = p;
+        sel.dragging = true;
+      } else {
+        *sel = ListSelection { anchor: p, cursor: p, dragging: true };
+      }
+      Some(true)
+    }
+    PointerEvent::Move { pos } => {
+      let id = interaction
+        .list_selections
+        .iter()
+        .find(|(_, s)| s.dragging)
+        .map(|(k, _)| k.clone())?;
+      let (list, origin) = list_by_id(root, interaction, &id)?;
+      let p = list_pos_at(list, origin, interaction, pos)?;
+      if let Some(sel) = interaction.list_selections.get_mut(&id) {
+        sel.cursor = p;
+      }
+      Some(true)
+    }
+    PointerEvent::Up { .. } => {
+      let mut any = false;
+      for s in interaction.list_selections.values_mut() {
+        any |= s.dragging;
+        s.dragging = false;
+      }
+      any.then_some(true)
+    }
+  }
+}
+
+/// Keys for a focused list: Ctrl+C copies the selection, Ctrl+A selects
+/// every message, Escape clears the selection, and PageUp, PageDown,
+/// Home, End and the arrow keys scroll. Returns `None` when `id` is not
+/// a list.
+pub(crate) fn list_key(
+  root: &mut Widget,
+  interaction: &mut InteractionState,
+  id: &str,
+  event: &crate::input::InputEvent,
+  clipboard: &mut dyn crate::clipboard::Clipboard,
+) -> Option<bool> {
+  use crate::input::{InputEvent, Key};
+  let Widget::VirtualList { items, state, .. } = find_list_mut(root, id)?
+  else {
+    return None;
+  };
+  let InputEvent::Key { key, mods, .. } = event else { return Some(false) };
+  let line = 40.0;
+  let page = (state.viewport_h - line).max(line);
+  let used = match key {
+    Key::Character(c) if mods.command() && c == "c" => {
+      copy_selection(items, interaction, id, clipboard);
+      true
+    }
+    Key::Insert if mods.ctrl => {
+      copy_selection(items, interaction, id, clipboard);
+      true
+    }
+    Key::Character(c) if mods.command() && c == "a" => {
+      if let Some(end) = list_end(items) {
+        interaction.list_selections.insert(
+          id.to_string(),
+          ListSelection {
+            anchor: ListPos::default(),
+            cursor: end,
+            dragging: false,
+          },
+        );
+      }
+      true
+    }
+    Key::Escape => interaction.list_selections.remove(id).is_some(),
+    Key::PageUp => {
+      state.scroll_by(-page);
+      true
+    }
+    Key::PageDown => {
+      state.scroll_by(page);
+      true
+    }
+    Key::Up if !mods.command() => {
+      state.scroll_by(-line);
+      true
+    }
+    Key::Down if !mods.command() => {
+      state.scroll_by(line);
+      true
+    }
+    Key::Home => {
+      state.scroll_by(-state.content_h);
+      true
+    }
+    Key::End => {
+      state.jump_to_latest();
+      true
+    }
+    _ => false,
+  };
+  Some(used)
+}
+
+fn copy_selection(
+  items: &[Widget],
+  interaction: &InteractionState,
+  id: &str,
+  clipboard: &mut dyn crate::clipboard::Clipboard,
+) {
+  if let Some(sel) = interaction.list_selections.get(id) {
+    if !sel.is_empty() {
+      clipboard.set_text(&selection_text(items, sel));
+    }
+  }
 }
 
 #[cfg(test)]
@@ -679,5 +1308,17 @@ mod tests {
     }
     assert!(scroll_list(&mut root, "log", -100.0));
     assert!(!scroll_list(&mut root, "nope", -100.0));
+  }
+
+  #[test]
+  fn fingerprint_follows_content() {
+    let a = Widget::markdown("hello world, a longer text than eight bytes");
+    let b = Widget::markdown("hello world, a longer text than eight bytes");
+    let c = Widget::markdown("hello world, a longer text than eight bytes!");
+    let d = Widget::markdown("hello world, a longer text than eight byteS");
+    assert_eq!(fingerprint(&a), fingerprint(&b));
+    assert_ne!(fingerprint(&a), fingerprint(&c));
+    assert_ne!(fingerprint(&a), fingerprint(&d));
+    assert_ne!(fingerprint(&block(10.0)), fingerprint(&block(11.0)));
   }
 }

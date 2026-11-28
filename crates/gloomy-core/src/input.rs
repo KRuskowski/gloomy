@@ -43,6 +43,14 @@ impl Modifiers {
   pub const ALT: Modifiers =
     Modifiers { shift: false, ctrl: false, alt: true, logo: false };
 
+  /// The platform's shortcut modifier alone: Command on macOS, Ctrl
+  /// elsewhere.
+  pub const COMMAND: Modifiers = if cfg!(target_os = "macos") {
+    Modifiers { shift: false, ctrl: false, alt: false, logo: true }
+  } else {
+    Modifiers::CTRL
+  };
+
   /// The platform's shortcut modifier: Command on macOS, Ctrl elsewhere.
   pub fn command(&self) -> bool {
     if cfg!(target_os = "macos") {

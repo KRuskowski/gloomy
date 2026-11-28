@@ -6,9 +6,11 @@
 //! - Keyboard-centric input handling
 
 mod app;
+pub mod schedule;
 mod window;
 
-pub use app::{DrawContext, GloomyApp};
+pub use app::{AppEvent, DrawContext, GloomyApp};
+pub use schedule::{FrameScheduler, Waker};
 pub use gloomy_core::{
   compute_layout, hit_test, load_ui, parse_ui, render_ui, Align, Container,
   Direction, GloomyRenderer, Instance, InteractionState, Justify, Layout,

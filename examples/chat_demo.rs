@@ -982,8 +982,8 @@ fn run_window() -> anyhow::Result<()> {
       }
       chat.size = size;
       chat.toasts.tick(dt);
-      if gloomy_core::tick(&mut chat.ui, dt) {
-        // Eased scrolling continues next frame.
+      if gloomy_core::tick(&mut chat.ui, dt) || chat.toasts.is_animating() {
+        // Eased scrolling or a toast sliding: the next frame follows.
         win.request_redraw();
       }
       chat.layout();

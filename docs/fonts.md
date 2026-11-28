@@ -6,12 +6,13 @@ Gloomy embeds Liberation Sans (regular, bold, italic, bold italic) and Liberatio
 
 A character the current face lacks is drawn and measured with the first font that has it:
 
-1. fonts the application added with `fonts::add_fallback_font(name, bytes)`, in order;
-2. fonts installed on the system, found at runtime with `fontdb` (the fontconfig directories on Linux, the font folders on macOS and Windows). Gloomy looks for these families, in this order: Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji, Twemoji, JoyPixels and Noto Emoji for emoji; Noto Sans CJK (SC, JP, TC, KR), Source Han Sans, PingFang SC, Hiragino Sans, Microsoft YaHei, Yu Gothic UI, Meiryo, Malgun Gothic, Apple SD Gothic Neo, WenQuanYi and Droid Sans Fallback for Chinese, Japanese and Korean; then Noto Sans, DejaVu Sans, Segoe UI Symbol, Noto Sans Symbols and Math, Symbola and Arial Unicode MS. For emoji characters, color emoji fonts are tried first.
+1. the icon font ([icons](icons.md)), which has only the icons' characters in the private use area;
+2. fonts the application added with `fonts::add_fallback_font(name, bytes)`, in order;
+3. fonts installed on the system, found at runtime with `fontdb` (the fontconfig directories on Linux, the font folders on macOS and Windows). Gloomy looks for these families, in this order: Noto Color Emoji, Apple Color Emoji, Segoe UI Emoji, Twemoji, JoyPixels and Noto Emoji for emoji; Noto Sans CJK (SC, JP, TC, KR), Source Han Sans, PingFang SC, Hiragino Sans, Microsoft YaHei, Yu Gothic UI, Meiryo, Malgun Gothic, Apple SD Gothic Neo, WenQuanYi and Droid Sans Fallback for Chinese, Japanese and Korean; then Noto Sans, DejaVu Sans, Segoe UI Symbol, Noto Sans Symbols and Math, Symbola and Arial Unicode MS. For emoji characters, color emoji fonts are tried first.
 
 The system is scanned once, on a background thread started when the first renderer is created; fonts are memory-mapped and loaded only when a character needs them. `fonts::system_fallback_families()` lists what was found.
 
-Fallback text is scaled so its em matches the surrounding text, and its baseline is kept where the primary font puts it, so a 中 or a 😀 sits in the line like any other character.
+Fallback text is scaled so its em matches the surrounding text, and its baseline is kept where the primary font puts it, so a 中 or a 😀 sits in the line like any other character. Rich text (labels with markup) advances past a fallback character by that font's width, so the next character does not overlap it.
 
 **Color.** Fonts with color bitmap glyphs (Noto Color Emoji, Apple Color Emoji) are drawn in color: the bitmap of each emoji is decoded once into an atlas and drawn as a small image in the text pass. Outline emoji fonts (Noto Emoji, Symbola) are drawn in the text color. Text opacity applies to emoji too.
 

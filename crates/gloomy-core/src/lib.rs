@@ -9,6 +9,7 @@
 //! - Interactive UI elements (buttons)
 //! - GPU context management
 
+pub mod animation;
 pub mod clipboard;
 mod color_glyphs;
 pub mod container;
@@ -17,6 +18,7 @@ pub mod data_source;
 pub mod datagrid;
 pub mod fonts;
 pub mod headless;
+pub mod icons;
 pub mod image_renderer;
 pub mod input;
 pub mod interaction;
@@ -52,6 +54,7 @@ pub mod widget_state;
 #[cfg(test)]
 mod tests;
 
+pub use animation::{Animator, Easing, Effect, Spring};
 pub use clipboard::{Clipboard, MemoryClipboard};
 pub use container::Container;
 pub use data_source::{CellValue, DataSource, VecDataSource};
@@ -61,6 +64,7 @@ pub use datagrid::{
 };
 pub use glam::{Vec2, Vec4};
 pub use headless::{HeadlessConfig, HeadlessRenderer};
+pub use icons::Icon;
 pub use input::{InputEvent, Key, Modifiers, Shortcuts};
 pub use interaction::InteractionState;
 pub use kpi::{KpiCard, KpiCardStyle, KpiTrend, TrendDirection};

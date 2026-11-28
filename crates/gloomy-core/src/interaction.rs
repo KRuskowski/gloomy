@@ -87,12 +87,22 @@ pub struct InteractionState {
   /// id.
   pub list_selections:
     std::collections::HashMap<String, crate::virtual_list::ListSelection>,
+  /// Fades and moves of containers, by container id (see
+  /// [`animation`](crate::animation)): the renderer and hit testing
+  /// apply them. The application sets them, usually every frame from
+  /// an [`Animator`](crate::animation::Animator).
+  pub effects: std::collections::HashMap<String, crate::animation::Effect>,
 }
 
 impl InteractionState {
   /// Create a new interaction state.
   pub fn new() -> Self {
     Self::default()
+  }
+
+  /// The effect on the container with `id`, if one is set.
+  pub fn effect(&self, id: &str) -> Option<crate::animation::Effect> {
+    self.effects.get(id).copied()
   }
 
   /// Takes the queued text field events (changes and submits).

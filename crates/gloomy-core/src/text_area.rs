@@ -345,6 +345,10 @@ pub(crate) fn walk_with_origin<'a>(
   match widget {
     Widget::Container { id, scrollable, bounds, children, .. } => {
       let mut child_origin = origin + Vec2::new(bounds.x, bounds.y);
+      // A container moved by an effect moves its children too.
+      if let Some(e) = id.as_deref().and_then(|i| interaction.effect(i)) {
+        child_origin += e.offset;
+      }
       if *scrollable {
         if let Some(s) =
           id.as_ref().and_then(|i| interaction.scroll_offsets.get(i))

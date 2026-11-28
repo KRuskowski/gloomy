@@ -66,6 +66,9 @@ pub struct RenderContext<'a> {
   /// drawn (set by `VirtualList` while drawing its items).
   pub selection_scope: Option<crate::virtual_list::SelectionScope>,
   pub widget_tracker: Option<&'a mut crate::widget_state::WidgetStateTracker>,
+  /// The opacity everything is drawn with now (1 unless a container's
+  /// effect fades it).
+  opacity: f32,
   pub deferred_draws: Option<
     &'a mut Vec<
       Box<
@@ -126,6 +129,7 @@ impl<'a> RenderContext<'a> {
       data_provider,
       selection_scope: None,
       widget_tracker,
+      opacity: 1.0,
       deferred_draws,
     }
   }
@@ -172,6 +176,22 @@ impl<'a> RenderContext<'a> {
     let r = f(self);
     self.set_layer(old);
     r
+  }
+
+  /// Sets the opacity of everything drawn next (shapes, images, text)
+  /// and returns the previous one. Containers with an
+  /// [`Effect`](crate::animation::Effect) multiply theirs into it.
+  pub fn set_opacity(&mut self, opacity: f32) -> f32 {
+    let opacity = opacity.clamp(0.0, 1.0);
+    self.text.set_opacity(opacity);
+    self.images.set_opacity(opacity);
+    self.primitives.set_opacity(opacity);
+    std::mem::replace(&mut self.opacity, opacity)
+  }
+
+  /// The opacity of everything drawn next.
+  pub fn opacity(&self) -> f32 {
+    self.opacity
   }
 
   pub fn pop_scissor(&mut self) {
@@ -657,6 +677,18 @@ pub fn render_widget(widget: &Widget, ctx: &mut RenderContext) {
       // TODO: Implement proper cache invalidation based on scroll state and layout changes.
       // For now, always re-render containers to ensure correctness.
 
+      // A fade or move the application set for this container.
+      let effect = id.as_deref().and_then(|i| ctx.interaction?.effect(i));
+      if effect.is_some_and(|e| e.opacity <= 0.0) {
+        return;
+      }
+      let outer_offset = ctx.offset;
+      let outer_opacity = ctx.opacity;
+      if let Some(e) = effect {
+        ctx.offset += e.offset;
+        ctx.set_opacity(outer_opacity * e.opacity);
+      }
+
       let capture_state = ctx.begin_capture();
 
       let pos = ctx.offset + Vec2::new(bounds.x, bounds.y);
@@ -704,6 +736,11 @@ pub fn render_widget(widget: &Widget, ctx: &mut RenderContext) {
       // --- RENDER CACHE UPDATE ---
       let new_cache = ctx.end_capture(&capture_state);
       *render_cache.borrow_mut() = Some(Box::new(new_cache));
+
+      if effect.is_some() {
+        ctx.offset = outer_offset;
+        ctx.set_opacity(outer_opacity);
+      }
     }
 
     Widget::Label {
@@ -2834,6 +2871,14 @@ pub fn hit_test<'a>(
 ) -> Option<HitTestResult<'a>> {
   match widget {
     Widget::Container { id, scrollable, bounds, children, .. } => {
+      // A container faded out completely takes no clicks.
+      let faded = id
+        .as_deref()
+        .and_then(|i| interaction?.effect(i))
+        .is_some_and(|e| e.opacity <= 0.0);
+      if faded {
+        return None;
+      }
       // Check if point is inside container bounds first (clipping check)
       if *scrollable {
         if point.x < bounds.x
@@ -2845,8 +2890,12 @@ pub fn hit_test<'a>(
         }
       }
 
-      // Transform point to local space
-      let mut local_point = point - Vec2::new(bounds.x, bounds.y);
+      // Transform point to local space, following a moved container.
+      let moved = id
+        .as_deref()
+        .and_then(|i| interaction?.effect(i))
+        .map_or(Vec2::ZERO, |e| e.offset);
+      let mut local_point = point - Vec2::new(bounds.x, bounds.y) - moved;
 
       // Apply scroll offset
       if *scrollable {

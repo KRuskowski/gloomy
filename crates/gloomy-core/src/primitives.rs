@@ -50,6 +50,8 @@ pub struct PrimitiveRenderer {
   batches: Vec<Batch>,
   current_scissor: Option<(u32, u32, u32, u32)>,
   current_layer: u32,
+  /// Multiplied into the alpha of every shape (container fades).
+  opacity: f32,
   screen_size: Vec2, // Logical
   width: u32,        // Physical
   height: u32,       // Physical
@@ -167,6 +169,7 @@ impl PrimitiveRenderer {
       batches: Vec::new(),
       current_scissor: None,
       current_layer: 0,
+      opacity: 1.0,
       screen_size: Vec2::new(width as f32, height as f32),
       width,
       height,
@@ -226,7 +229,17 @@ impl PrimitiveRenderer {
     self.batches.iter().map(|b| b.layer).max()
   }
 
-  fn push_instance(&mut self, instance: Instance) {
+  /// Sets the opacity the next shapes are drawn with (multiplied into
+  /// their alpha) and returns the previous one.
+  pub fn set_opacity(&mut self, opacity: f32) -> f32 {
+    std::mem::replace(&mut self.opacity, opacity.clamp(0.0, 1.0))
+  }
+
+  fn push_instance(&mut self, mut instance: Instance) {
+    if self.opacity < 1.0 {
+      instance.color.w *= self.opacity;
+      instance.color_end.w *= self.opacity;
+    }
     let instance_idx = self.instances.len() as u32;
     self.instances.push(instance);
 

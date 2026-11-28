@@ -89,6 +89,8 @@ pub struct TextRenderer {
   groups: Vec<TextGroup>,
   current_scissor: Option<(u32, u32, u32, u32)>,
   current_layer: u32,
+  /// Multiplied into the alpha of all text (container fades).
+  opacity: f32,
   screen_size: Vec2,
   pub scale_factor: f32,
   /// Fonts of this renderer's own before the shared font table (see
@@ -222,6 +224,7 @@ impl TextRenderer {
       groups: Vec::new(),
       current_scissor: None,
       current_layer: 0,
+      opacity: 1.0,
       screen_size: Vec2::new(width as f32, height as f32),
       scale_factor: 1.0,
       glyph_cache: HashMap::new(),
@@ -264,6 +267,7 @@ impl TextRenderer {
       groups: Vec::new(),
       current_scissor: None,
       current_layer: 0,
+      opacity: 1.0,
       screen_size: Vec2::new(width as f32, height as f32),
       scale_factor: 1.0,
       glyph_cache: HashMap::new(),
@@ -705,6 +709,12 @@ impl TextRenderer {
     self.pending.iter().map(|p| p.1).max()
   }
 
+  /// Sets the opacity the next texts are drawn with (multiplied into
+  /// their alpha) and returns the previous one.
+  pub fn set_opacity(&mut self, opacity: f32) -> f32 {
+    std::mem::replace(&mut self.opacity, opacity.clamp(0.0, 1.0))
+  }
+
   /// Queues text for rendering.
   pub fn draw(
     &mut self,
@@ -717,6 +727,8 @@ impl TextRenderer {
     align: HorizontalAlign,
     font_name: Option<&str>,
   ) {
+    let mut color = color;
+    color.w *= self.opacity;
     self.pending.push((
       (
         text.to_string(),
@@ -746,6 +758,8 @@ impl TextRenderer {
     font_name: Option<&str>,
     max_width: f32,
   ) {
+    let mut color = color;
+    color.w *= self.opacity;
     self.pending.push((
       (
         text.to_string(),
@@ -1030,9 +1044,21 @@ impl TextRenderer {
     }
 
     let font = &self.font_instances[font_id.0];
-    let scaled_font = font.as_scaled(size);
-    let glyph_id = scaled_font.glyph_id(c);
-    let width = scaled_font.h_advance(glyph_id);
+    let glyph_id = font.glyph_id(c);
+    // A character the font lacks is drawn with a fallback font (an
+    // emoji, an icon, CJK), scaled to the font's em: advance by that
+    // font's width, or the next character overlaps it.
+    let fallback = (glyph_id.0 == 0 && !c.is_control())
+      .then(|| crate::fonts::fallback_for(c))
+      .flatten()
+      .map(crate::fonts::font_at);
+    let width = match fallback {
+      Some(fb) => {
+        let k = crate::fonts::fallback_scale(font, fb);
+        fb.as_scaled(size * k).h_advance(fb.glyph_id(c))
+      }
+      None => font.as_scaled(size).h_advance(glyph_id),
+    };
 
     // Cache result
     self.glyph_cache.insert(cache_key, width);

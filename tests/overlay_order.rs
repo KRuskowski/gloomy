@@ -149,6 +149,7 @@ fn toast_covers_dialog_text() {
   let Some(mut d) = driver(column(vec![], 0.0), w, h) else { return };
   let mut toasts = ToastQueue::new();
   toasts.push("Saved", ToastKind::Info, 5.0);
+  toasts.tick(overlay::TOAST_ENTER);
   let toast_layer = toasts.layer(size, &Theme::dark()).unwrap();
   let mut layer =
     overlay::stack(vec![red_dialog(size), toast_layer], size).unwrap();

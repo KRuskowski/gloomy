@@ -145,6 +145,136 @@ pub fn modal_layer(dialog: Widget, size: Vec2, style: &ModalStyle) -> Widget {
   free_layout(vec![scrim, catcher, card], size)
 }
 
+// ── Popovers ────────────────────────────────────────────────────────
+
+/// Action reported when the pointer clicks outside an open popover;
+/// close it.
+pub const POPOVER_DISMISS_ACTION: &str = "popover:dismiss";
+
+/// Action reported for clicks inside a popover that hit no control;
+/// ignore it.
+pub const POPOVER_CARD_ACTION: &str = "popover:card";
+
+/// Which side of its anchor a popover opens on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Placement {
+  /// Above the anchor (for anchors at the bottom of the window, such as
+  /// a status line).
+  #[default]
+  Above,
+  /// Below the anchor (for anchors at the top, such as a header).
+  Below,
+}
+
+/// Look and size of a popover.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PopoverStyle {
+  pub card: BoxStyle,
+  pub padding: f32,
+  /// Card width (capped to the window).
+  pub width: f32,
+  /// Space between the anchor and the card.
+  pub gap: f32,
+  /// Id of the container that holds the card: put an
+  /// [`Effect`](crate::animation::Effect) under it to fade or slide the
+  /// popover in.
+  pub id: String,
+}
+
+impl PopoverStyle {
+  /// A style from a theme.
+  pub fn from_theme(theme: &Theme) -> Self {
+    let c = &theme.colors;
+    Self {
+      card: BoxStyle::fill(c.surface)
+        .with_radius(10.0)
+        .with_border(c.border, 1.0)
+        .with_shadow((0.0, 8.0), 24.0, (0.0, 0.0, 0.0, 0.55)),
+      padding: 10.0,
+      width: 300.0,
+      gap: 6.0,
+      id: "popover".into(),
+    }
+  }
+}
+
+impl Default for PopoverStyle {
+  fn default() -> Self {
+    Self::from_theme(&Theme::dark())
+  }
+}
+
+/// Where a popover of `card` size goes next to `anchor` (top-left and
+/// size, in window coordinates) in a window of `size`: on the `placement`
+/// side, or the other side when that one has no room; left-aligned with
+/// the anchor and kept 8 px inside the window.
+pub fn popover_position(
+  anchor: (Vec2, Vec2),
+  card: Vec2,
+  placement: Placement,
+  gap: f32,
+  size: Vec2,
+) -> Vec2 {
+  let (at, extent) = anchor;
+  let above = at.y - gap - card.y;
+  let below = at.y + extent.y + gap;
+  let y = match placement {
+    Placement::Above if above >= 8.0 => above,
+    Placement::Above => below,
+    Placement::Below if below + card.y <= size.y - 8.0 => below,
+    Placement::Below => above,
+  };
+  let x = at.x.min(size.x - card.x - 8.0).max(8.0);
+  let y = y.min(size.y - card.y - 8.0).max(8.0);
+  Vec2::new(x.round(), y.round())
+}
+
+/// A popover layer of `size`: `body` in a card next to `anchor`
+/// (top-left and size, in window coordinates; see [`popover_position`]),
+/// above a transparent catcher over the whole window. Unlike a modal it
+/// does not dim the window. A click outside the card reports
+/// [`POPOVER_DISMISS_ACTION`]; clicks on the card that hit no control
+/// report [`POPOVER_CARD_ACTION`]; controls in `body` report their own
+/// actions. A card taller than the window is cut to fit.
+pub fn popover_layer(
+  body: Widget,
+  anchor: (Vec2, Vec2),
+  placement: Placement,
+  size: Vec2,
+  style: &PopoverStyle,
+) -> Widget {
+  let clear = (0.0, 0.0, 0.0, 0.0);
+  let mut outside = flat_button(POPOVER_DISMISS_ACTION, "", clear, clear);
+  set_bounds(&mut outside, 0.0, 0.0, size.x, size.y);
+
+  let mut card = Widget::container();
+  if let Widget::Container { layout, children, padding, style: s, .. } =
+    &mut card
+  {
+    *layout = Layout {
+      direction: Direction::Column,
+      align_items: Align::Stretch,
+      ..Layout::default()
+    };
+    *padding = style.padding;
+    *s = style.card.clone();
+    children.push(body);
+  }
+  let w = style.width.min(size.x - 16.0).max(80.0);
+  let h = measure_height(&card, w).min(size.y - 16.0);
+  let at =
+    popover_position(anchor, Vec2::new(w, h), placement, style.gap, size);
+  set_bounds(&mut card, 0.0, 0.0, w, h);
+  let mut inside = flat_button(POPOVER_CARD_ACTION, "", clear, clear);
+  set_bounds(&mut inside, 0.0, 0.0, w, h);
+  let mut holder = free_layout(vec![inside, card], Vec2::new(w, h));
+  if let Widget::Container { id, .. } = &mut holder {
+    *id = Some(style.id.clone());
+  }
+  set_bounds(&mut holder, at.x, at.y, w, h);
+  free_layout(vec![outside, holder], size)
+}
+
 /// A ready-made dialog body: a bold title, a message (Markdown) and a
 /// row of buttons on the right, each `(label, action)`. The last button
 /// is drawn as the primary one.
@@ -226,6 +356,8 @@ pub struct Toast {
   pub kind: ToastKind,
   /// Seconds until it disappears; infinite for sticky toasts.
   pub remaining: f32,
+  /// Seconds since it was pushed.
+  pub age: f32,
 }
 
 /// Notifications waiting to be shown, kept in application state.
@@ -239,7 +371,16 @@ pub struct ToastQueue {
   pub width: f32,
   /// Distance of the stack from the right and bottom window edges.
   pub margin: Vec2,
+  /// Slide toasts in from the right edge when they arrive and out when
+  /// they expire. On unless the environment asks for reduced motion
+  /// (`GLOOMY_REDUCED_MOTION=1`, see [`crate::animation`]).
+  pub animate: bool,
 }
+
+/// Seconds a toast takes to slide in.
+pub const TOAST_ENTER: f32 = 0.35;
+/// Seconds a toast takes to slide out at its end.
+pub const TOAST_EXIT: f32 = 0.25;
 
 impl Default for ToastQueue {
   fn default() -> Self {
@@ -249,6 +390,7 @@ impl Default for ToastQueue {
       max_visible: 4,
       width: 340.0,
       margin: Vec2::new(20.0, 20.0),
+      animate: !crate::animation::reduced_motion_from_env(),
     }
   }
 }
@@ -274,6 +416,7 @@ impl ToastQueue {
       text: text.into(),
       kind,
       remaining: seconds,
+      age: 0.0,
     });
     id
   }
@@ -291,6 +434,7 @@ impl ToastQueue {
     let before = self.toasts.len();
     for t in &mut self.toasts {
       t.remaining -= dt;
+      t.age += dt;
     }
     self.toasts.retain(|t| t.remaining > 0.0);
     before != self.toasts.len()
@@ -330,8 +474,48 @@ impl ToastQueue {
       .map(|r| r.max(0.0))
   }
 
+  /// Ends every toast's slide-in now, as for a snapshot.
+  pub fn settle(&mut self) {
+    for t in &mut self.toasts {
+      t.age = t.age.max(TOAST_ENTER);
+    }
+  }
+
+  /// Whether a toast is sliding in or out: draw the next frame.
+  pub fn is_animating(&self) -> bool {
+    self.animate
+      && self.toasts.iter().any(|t| {
+        t.age < TOAST_ENTER
+          || (t.remaining.is_finite() && t.remaining < TOAST_EXIT)
+      })
+  }
+
+  /// How far toast `t` is pushed to the right of its place, as a share
+  /// of the distance to just past the window edge (0 in place).
+  fn slide(&self, t: &Toast) -> f32 {
+    if !self.animate {
+      return 0.0;
+    }
+    let enter =
+      1.0 - crate::animation::Easing::OutBack.apply(t.age / TOAST_ENTER);
+    let exit = if t.remaining.is_finite() {
+      let q = (1.0 - t.remaining / TOAST_EXIT).clamp(0.0, 1.0);
+      q * q
+    } else {
+      0.0
+    };
+    // The overshoot of the way in is negative: keep it.
+    if exit > 0.0 {
+      exit.max(enter)
+    } else {
+      enter
+    }
+  }
+
   /// An overlay layer of `size` with the visible toasts stacked in the
-  /// bottom-right corner, or `None` when there are none.
+  /// bottom-right corner, or `None` when there are none. With
+  /// [`animate`](Self::animate) on, a new toast slides in from the right
+  /// edge with a little overshoot and an expiring one slides out.
   pub fn layer(&self, size: Vec2, theme: &Theme) -> Option<Widget> {
     if self.toasts.is_empty() {
       return None;
@@ -344,7 +528,8 @@ impl ToastQueue {
       let mut card = toast_card(t, theme);
       let h = measure_height(&card, w);
       bottom -= h;
-      set_bounds(&mut card, size.x - w - self.margin.x, bottom, w, h);
+      let away = self.slide(t) * (w + self.margin.x + 8.0);
+      set_bounds(&mut card, size.x - w - self.margin.x + away, bottom, w, h);
       children.push(card);
       bottom -= 10.0;
     }
@@ -711,6 +896,7 @@ mod tests {
     let mut q = ToastQueue::new();
     q.push("first", ToastKind::Info, 5.0);
     q.push("second, a bit longer so it wraps maybe", ToastKind::Warning, 5.0);
+    q.tick(TOAST_ENTER);
     let w = q.layer(Vec2::new(800.0, 600.0), &theme).unwrap();
     let Widget::Container { children, .. } = &w else { panic!() };
     assert_eq!(children.len(), 2);
@@ -720,6 +906,97 @@ mod tests {
     assert!(newest.x + newest.width <= 800.0 - 19.0);
     assert!(newest.y + newest.height <= 600.0 - 19.0);
     assert!(ToastQueue::new().layer(Vec2::ONE, &theme).is_none());
+  }
+
+  /// The x of the newest toast's card.
+  fn newest_x(q: &ToastQueue) -> f32 {
+    let w = q.layer(Vec2::new(800.0, 600.0), &Theme::dark()).unwrap();
+    let Widget::Container { children, .. } = &w else { panic!() };
+    children[0].bounds().x
+  }
+
+  #[test]
+  fn toasts_slide_in_from_the_right_and_out_at_their_end() {
+    let mut q = ToastQueue::new();
+    q.animate = true;
+    q.push("saved", ToastKind::Success, 2.0);
+    let place = 800.0 - q.width - q.margin.x;
+    // Just pushed: beyond the right edge.
+    assert!(newest_x(&q) >= 800.0);
+    assert!(q.is_animating());
+    q.tick(TOAST_ENTER * 0.25);
+    let x = newest_x(&q);
+    assert!(x > place && x < 800.0, "on its way: {x}");
+    // It overshoots its place a little before settling.
+    q.tick(TOAST_ENTER * 0.25);
+    assert!(newest_x(&q) < place);
+    q.tick(TOAST_ENTER * 0.5);
+    assert!((newest_x(&q) - place).abs() < 0.5);
+    assert!(!q.is_animating());
+    // Its last moments: on the way out again.
+    q.tick(2.0 - TOAST_ENTER - TOAST_EXIT * 0.5);
+    assert!(q.is_animating());
+    assert!(newest_x(&q) > place + 1.0);
+    // Sticky toasts never slide out.
+    let mut s = ToastQueue::new();
+    s.animate = true;
+    s.push("sticky", ToastKind::Error, f32::INFINITY);
+    s.tick(100.0);
+    assert!(!s.is_animating());
+  }
+
+  #[test]
+  fn toasts_without_animation_show_in_place_at_once() {
+    let mut q = ToastQueue::new();
+    q.animate = false;
+    q.push("saved", ToastKind::Success, 2.0);
+    assert_eq!(newest_x(&q), 800.0 - q.width - q.margin.x);
+    assert!(!q.is_animating());
+  }
+
+  #[test]
+  fn a_popover_opens_on_its_side_and_flips_when_there_is_no_room() {
+    let size = Vec2::new(800.0, 600.0);
+    let card = Vec2::new(200.0, 100.0);
+    // A status line item at the bottom: above it.
+    let at = (Vec2::new(40.0, 570.0), Vec2::new(60.0, 20.0));
+    let p = popover_position(at, card, Placement::Above, 6.0, size);
+    assert_eq!(p, Vec2::new(40.0, 464.0));
+    // No room above: below.
+    let top = (Vec2::new(40.0, 30.0), Vec2::new(60.0, 20.0));
+    let p = popover_position(top, card, Placement::Above, 6.0, size);
+    assert_eq!(p.y, 56.0);
+    // A header button on the right: below, kept inside the window.
+    let right = (Vec2::new(760.0, 10.0), Vec2::new(30.0, 30.0));
+    let p = popover_position(right, card, Placement::Below, 6.0, size);
+    assert_eq!(p, Vec2::new(592.0, 46.0));
+  }
+
+  #[test]
+  fn a_popover_layer_catches_clicks_outside_and_on_its_card() {
+    let size = Vec2::new(800.0, 600.0);
+    let body =
+      flat_button("pick", "Pick", (0.2, 0.2, 0.2, 1.0), (1.0, 1.0, 1.0, 1.0));
+    let style = PopoverStyle { width: 200.0, ..PopoverStyle::default() };
+    let anchor = (Vec2::new(100.0, 500.0), Vec2::new(50.0, 20.0));
+    let mut layer =
+      popover_layer(body, anchor, Placement::Above, size, &style);
+    crate::compute_layout(&mut layer, 0.0, 0.0, size.x, size.y);
+    let hit = |p: Vec2| crate::hit_test(&layer, p, None).map(|h| h.action);
+    assert_eq!(
+      hit(Vec2::new(700.0, 100.0)).as_deref(),
+      Some(POPOVER_DISMISS_ACTION)
+    );
+    let none = crate::InteractionState::default();
+    let card = crate::text_area::absolute_bounds(&layer, &none, "popover")
+      .expect("the card holder has the style's id");
+    assert!(card.y + card.height <= 494.0 + 0.5, "above the anchor");
+    // The button in the card, then the card's empty corner.
+    let inner = Vec2::new(card.x + 20.0, card.y + 20.0);
+    assert_eq!(hit(inner).as_deref(), Some("pick"));
+    let corner =
+      Vec2::new(card.x + card.width - 3.0, card.y + card.height - 3.0);
+    assert_eq!(hit(corner).as_deref(), Some(POPOVER_CARD_ACTION));
   }
 
   #[test]

@@ -49,6 +49,14 @@ pub struct TabBarItem {
   /// Show a close button.
   #[serde(default = "default_true")]
   pub closable: bool,
+  /// An icon before the title, in the title's color.
+  #[serde(skip)]
+  pub icon: Option<crate::icons::Icon>,
+  /// A halo around the status dot, from 0 (none) to 1 (brightest). Feed
+  /// it an [`Animator::pulse`](crate::animation::Animator::pulse) to
+  /// make a working tab breathe.
+  #[serde(default)]
+  pub pulse: f32,
 }
 
 fn default_true() -> bool {
@@ -63,6 +71,8 @@ impl TabBarItem {
       badge: None,
       status: TabStatus::None,
       closable: true,
+      icon: None,
+      pulse: 0.0,
     }
   }
 
@@ -75,6 +85,18 @@ impl TabBarItem {
   /// Sets the badge text.
   pub fn with_badge(mut self, badge: impl Into<String>) -> Self {
     self.badge = Some(badge.into());
+    self
+  }
+
+  /// Sets the icon before the title.
+  pub fn with_icon(mut self, icon: crate::icons::Icon) -> Self {
+    self.icon = Some(icon);
+    self
+  }
+
+  /// Sets the halo of the status dot (0 to 1).
+  pub fn with_pulse(mut self, pulse: f32) -> Self {
+    self.pulse = pulse.clamp(0.0, 1.0);
     self
   }
 
@@ -160,6 +182,8 @@ const PAD: f32 = 12.0;
 const DOT: f32 = 7.0;
 const CLOSE: f32 = 16.0;
 const GAP: f32 = 2.0;
+/// An icon is this many times the font size.
+const ICON_SCALE: f32 = 1.15;
 
 fn badge_width(badge: &str, size: f32) -> f32 {
   fonts::measure(FontFace::SansBold, size * 0.85, badge) + 12.0
@@ -172,6 +196,9 @@ pub fn natural_width(tab: &TabBarItem, style: &TabBarStyle) -> f32 {
   let mut w = PAD * 2.0 + title + 4.0;
   if tab.status != TabStatus::None {
     w += DOT + 7.0;
+  }
+  if tab.icon.is_some() {
+    w += style.font_size * ICON_SCALE + 6.0;
   }
   if let Some(b) = &tab.badge {
     w += badge_width(b, style.font_size) + 6.0;
@@ -352,6 +379,21 @@ pub(crate) fn render_tab_bar(widget: &Widget, ctx: &mut RenderContext) {
         TabStatus::None => style.text,
       };
       let cy = pos.y + bounds.height * 0.5 + 1.0;
+      if tab.pulse > 0.0 {
+        // The halo: a soft disc that grows and brightens with the pulse.
+        let r = DOT * 0.5 + 1.5 + 3.0 * tab.pulse;
+        let mut halo = color;
+        halo.3 *= 0.18 + 0.32 * tab.pulse;
+        paint::fill_rect(
+          ctx,
+          tx + DOT * 0.5 - r,
+          cy - r,
+          r * 2.0,
+          r * 2.0,
+          halo,
+          r,
+        );
+      }
       if tab.status == TabStatus::Running {
         // A ring reads as "busy" without animation.
         paint::stroke_rect(
@@ -368,6 +410,23 @@ pub(crate) fn render_tab_bar(widget: &Widget, ctx: &mut RenderContext) {
         paint::fill_rect(ctx, tx, cy - DOT * 0.5, DOT, DOT, color, DOT * 0.5);
       }
       tx += DOT + 7.0;
+    }
+
+    if let Some(icon) = tab.icon {
+      let size = style.font_size * ICON_SCALE;
+      let color = if is_sel { style.selected_text } else { style.text };
+      let face = crate::icons::face();
+      let im = fonts::line_metrics(face, size);
+      paint::draw_glyphs(
+        ctx,
+        &icon.text(),
+        tx,
+        pos.y + bounds.height * 0.5 + (im.ascent - im.descent) * 0.5 + 1.0,
+        face,
+        size,
+        color,
+      );
+      tx += size + 6.0;
     }
 
     // Space left for the title after badge and close button.

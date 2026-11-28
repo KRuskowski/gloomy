@@ -7,7 +7,8 @@
 //! without a GPU.
 //!
 //! All fonts live in one process-wide table: the six embedded faces first
-//! (in [`FontFace::ALL`] order), then fonts the application registers
+//! (in [`FontFace::ALL`] order), then the icon font ([`crate::icons`]),
+//! then fonts the application registers
 //! ([`register_font`], [`add_fallback_font`]) and fonts found on the
 //! system. A font's position in the table is its *index*.
 //!
@@ -17,8 +18,9 @@
 //! emoji, a Chinese or Japanese character, many symbols) is drawn and
 //! measured with the first font that has it:
 //!
-//! 1. fonts added with [`add_fallback_font`], in order;
-//! 2. system fonts, found at runtime with `fontdb` (fontconfig
+//! 1. the icon font, which has only the icons' private use characters;
+//! 2. fonts added with [`add_fallback_font`], in order;
+//! 3. system fonts, found at runtime with `fontdb` (fontconfig
 //!    directories on Linux, the font folders on macOS and Windows), from a
 //!    preference list: color emoji fonts first for emoji, then Noto Sans
 //!    CJK, Source Han Sans, the platform CJK fonts, Droid Sans Fallback,
@@ -245,7 +247,7 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 fn table() -> &'static RwLock<Table> {
   static TABLE: OnceLock<RwLock<Table>> = OnceLock::new();
   TABLE.get_or_init(|| {
-    let entries = FontFace::ALL
+    let mut entries: Vec<Entry> = FontFace::ALL
       .iter()
       .zip(faces())
       .map(|(face, font)| Entry {
@@ -255,10 +257,26 @@ fn table() -> &'static RwLock<Table> {
         color: false,
       })
       .collect();
+    // The icon font comes right after the text faces: by name for icon
+    // labels, and first in the fallback chain, so icon characters (in
+    // the private use area) draw in any text.
+    let icons = crate::icons::FONT_INDEX;
+    debug_assert_eq!(entries.len(), icons);
+    entries.push(Entry {
+      font: leak_font(
+        FontArc::try_from_slice(crate::icons::FONT_DATA)
+          .expect("embedded icon font is valid"),
+      ),
+      name: crate::icons::FONT_NAME,
+      source: FontSource::Embedded,
+      color: false,
+    });
+    let mut by_name = HashMap::new();
+    by_name.insert(crate::icons::FONT_NAME.to_string(), icons);
     RwLock::new(Table {
       entries,
-      by_name: HashMap::new(),
-      fallbacks: Vec::new(),
+      by_name,
+      fallbacks: vec![icons],
       cache: HashMap::new(),
     })
   })

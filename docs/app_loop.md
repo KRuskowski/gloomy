@@ -52,6 +52,10 @@ app
 
 `examples/chat_demo.rs` is a complete version: its canned replies come from a background thread through a `Waker`.
 
+## Animations
+
+An [`Animator`](animation.md) keeps tweens and springs on a clock the draw callback advances with `anim.tick(dt)`. Ask for the next frame while `anim.is_animating()` is true, and for stepped loops (a sprite with a few poses) set a timer with `anim.next_change()` instead, so they draw a dozen frames a second rather than one per display refresh. With `GLOOMY_REDUCED_MOTION=1` nothing moves and nothing asks for frames.
+
 ## Caret blinking
 
 The caret of the focused text field is solid while the user types and for 500 ms after the last key press, then blinks with a 500 ms period. Ten seconds after the last input it stops blinking and stays on, so an idle window with a focused composer stops drawing too. The settings are in `InteractionState::caret` (`enabled`, `interval`, `timeout`); `next_caret_change(now)` returns the next moment the caret turns on or off, or `None` when it is not blinking. The headless driver turns blinking off so screenshots do not depend on timing.

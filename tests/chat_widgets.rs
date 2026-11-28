@@ -593,6 +593,8 @@ fn tab_bar_toast_and_modal_snapshot() {
   let mut toasts = ToastQueue::new();
   toasts.push("**reviewer** needs your input", ToastKind::Warning, 5.0);
   toasts.push("Build finished in 41 s", ToastKind::Success, 5.0);
+  // Both have slid in.
+  toasts.tick(gloomy_core::overlay::TOAST_ENTER);
   let mut layer = toasts.layer(gloomy_core::Vec2::new(w, h), &theme).unwrap();
   let img = d.render_with_overlay(&mut layer).expect("render");
   check_image("tab_bar_toasts", &img);

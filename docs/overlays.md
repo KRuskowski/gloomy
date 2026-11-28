@@ -35,6 +35,28 @@ let hit = layer.as_ref().and_then(|l| hit_test(l, pos, Some(&interaction)))
 
 `overlay::message_dialog(title, message, &[("Keep", "keep"), ("Close", "close")], &theme)` is a ready-made body: a bold title, a Markdown message and a row of buttons, the last one drawn as the primary action. Buttons report their action strings like any `Button`.
 
+## Popovers
+
+`overlay::popover_layer(body, anchor, placement, size, &style)` shows `body` in a card next to `anchor` (its top-left corner and size, in window coordinates), without dimming the window: for choices made in place, such as a menu of models above a status line or a list of conversations below a header button.
+
+```rust
+use gloomy_core::overlay::{popover_layer, Placement, PopoverStyle, POPOVER_DISMISS_ACTION};
+
+let mut style = PopoverStyle::from_theme(&theme);
+style.width = 380.0;
+// The status line item that opened it, laid out in the main tree:
+let item = absolute_bounds(&ui, &interaction, "status:mode").unwrap();
+let anchor = (Vec2::new(item.x, item.y), Vec2::new(item.width, item.height));
+let layer = popover_layer(modes_list, anchor, Placement::Above, size, &style);
+// On a click:
+if action == POPOVER_DISMISS_ACTION { open = None; }
+```
+
+- `Placement::Above` opens it above the anchor (a status line at the bottom), `Below` below it (a header at the top). When that side has no room it flips; it is left-aligned with the anchor and kept 8 px inside the window (`popover_position` computes the place).
+- A transparent catcher covers the rest of the window: a click outside the card reports `POPOVER_DISMISS_ACTION` (close the popover; the click does nothing else), a click on the card that hits no control reports `POPOVER_CARD_ACTION` (ignore it). Controls in `body` report their own actions.
+- The card's holder has the id `style.id` (`"popover"` by default): an [`Effect`](animation.md) under that id fades and slides it in.
+- Send keys to the popover while it is open (arrows, Enter, Esc), as for a modal.
+
 ## Toasts
 
 `ToastQueue` keeps notifications in application state:
@@ -53,6 +75,8 @@ toasts.handle_action(&action); // "toast:dismiss:{id}" from the × button
 Kinds `Info`, `Success`, `Warning` and `Error` set the accent bar color. Text is Markdown. Toasts stack in the bottom-right corner, newest at the bottom, at most `max_visible` at a time; `f32::INFINITY` as duration keeps one until dismissed.
 
 `toasts.next_expiry()` returns the seconds until the next toast disappears, so a window that only redraws on demand can schedule that frame (`win.redraw_after(...)`).
+
+New toasts slide in from the right edge with a little overshoot, and expiring ones slide out; while one moves, `toasts.is_animating()` is true and the window should draw the next frame. `toasts.animate = false` shows them in place at once (it starts off when `GLOOMY_REDUCED_MOTION=1` is set), and `toasts.settle()` ends the slides, for snapshots.
 
 ## Combining layers
 

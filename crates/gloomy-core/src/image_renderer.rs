@@ -37,6 +37,8 @@ pub struct ImageRenderer {
   batches: Vec<Batch>,
   current_scissor: Option<(u32, u32, u32, u32)>,
   current_layer: u32,
+  /// Multiplied into the alpha of every image (container fades).
+  opacity: f32,
   screen_size: Vec2,
 }
 
@@ -185,6 +187,7 @@ impl ImageRenderer {
       batches: Vec::new(),
       current_scissor: None,
       current_layer: 0,
+      opacity: 1.0,
       screen_size: Vec2::new(width as f32, height as f32),
     }
   }
@@ -230,6 +233,12 @@ impl ImageRenderer {
     );
   }
 
+  /// Sets the opacity the next images are drawn with (multiplied into
+  /// their alpha) and returns the previous one.
+  pub fn set_opacity(&mut self, opacity: f32) -> f32 {
+    std::mem::replace(&mut self.opacity, opacity.clamp(0.0, 1.0))
+  }
+
   pub fn draw(
     &mut self,
     device: &wgpu::Device,
@@ -238,7 +247,8 @@ impl ImageRenderer {
     size: Vec2,
     color: Vec4,
   ) {
-    let instance = ImageInstance { pos, size, color };
+    let mut instance = ImageInstance { pos, size, color };
+    instance.color.w *= self.opacity;
 
     // Simple batching: if last batch used SAME texture, append.
     // But we store BindGroups. We can't easily check sameness of BG.

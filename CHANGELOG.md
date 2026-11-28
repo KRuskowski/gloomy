@@ -6,6 +6,12 @@ All notable changes to Gloomy are listed here, newest first. Gloomy is in early 
 
 ### Added
 
+- Icons: about 120 icons from the Lucide set come with Gloomy, for buttons, tabs, lists, status lines and messages (`icons::Icon`, `icons::icon_label`). They take the color of the text around them and stay sharp at every size. An icon can go into any text, a button's label, a tab's title, a message or a notification, or stand on its own. Tabs can show an icon before their name (`TabBarItem::with_icon`). The icons are free to use (ISC license, included); docs/icons.md shows all of them and how to add more.
+- Animations: things on screen can now move smoothly instead of jumping, for example a button that changes color, a card that fades and slides in, or a dot that pulses while work is going on (`animation::Animator` with easing curves and springs). Any area of the screen can be faded and moved as a whole, and clicks follow it (`animation::Effect`). A window only draws extra frames while something actually moves. Animations run on a clock the application controls, so screenshots and recorded demos come out the same every time. People who prefer less motion can switch all of it off with `GLOOMY_REDUCED_MOTION=1`; see docs/animation.md.
+- Notifications slide in from the edge of the window with a little bounce and slide out when they expire.
+- A working tab can pulse: a soft glow around its status dot (`TabBarItem::with_pulse`).
+- Popovers: a small card that opens right next to the button or status line entry that opened it, without darkening the rest of the window, for choosing something on the spot (`overlay::popover_layer`). It opens above or below its anchor, flips when there is no room, and closes when you click elsewhere.
+
 - Emoji, Chinese, Japanese and Korean text and many symbols now appear instead of empty boxes. Gloomy looks for suitable fonts installed on the computer (such as Noto Color Emoji or Noto Sans CJK) and uses them for the characters its built-in fonts lack. Emoji appear in color when a color emoji font is installed. Applications can also ship their own fallback fonts so text looks the same everywhere (`fonts::add_fallback_font`), or switch the search off (`GLOOMY_SYSTEM_FONTS=0`).
 - Windows can now be woken from a background task, for example when a message arrives from a server, so the new content appears right away (`GloomyApp::waker`).
 - The text cursor in text fields blinks. It stays solid while you type, starts blinking half a second after you stop, and stops blinking after ten seconds without input.
@@ -36,6 +42,10 @@ All notable changes to Gloomy are listed here, newest first. Gloomy is in early 
 
 ### Changed
 
+- Notifications now slide in instead of appearing at once. Programs that redraw only on demand should draw the next frame while `ToastQueue::is_animating()` is true (as they do for eased scrolling); with `animate` switched off notifications appear in place as before.
+- **Breaking:** the interaction state has a new part for fades and moves (`effects`), tab entries (`TabBarItem`) have two new settings (`icon`, `pulse`), and notifications (`Toast`) know their age (`age`). Code that builds them field by field must add these; `InteractionState::new()`, `default()` and `TabBarItem::new()` are not affected.
+- The icon font is part of the font table from the start, right after the six text faces, so the first font an application registers now gets index 7 instead of 6. Programs that look fonts up by name, as intended, are not affected.
+
 - **Breaking:** windows no longer redraw continuously. A window now draws a new picture only after input, when a timer the application set runs out, when the application asks for the next frame, or when a background task wakes it. When nothing changes, the application uses no processor time. Programs that animate something must ask for the next frame (`GloomyWindow::request_redraw`) or set a timer (`redraw_at`, `redraw_after`); programs that receive data in the background should wake the window (`GloomyApp::waker`).
 - **Breaking:** the Markdown widget has two new settings (`fit_width`, `max_width_fraction`). Code that spells out every setting of a Markdown widget must add them; files and code that leave settings out are not affected.
 - **Breaking:** font faces (`FontFace`) can now also be fonts the application added (`FontFace::Custom`). Programs that handle every kind of face in a `match` must add a case for it.
@@ -51,6 +61,8 @@ All notable changes to Gloomy are listed here, newest first. Gloomy is in early 
 - Text inside scrolling areas whose size changes often (such as a growing text box) no longer uses more and more graphics memory.
 
 ### Fixed
+
+- In text with color markup, a character taken from a fallback font (an emoji, a Chinese character, an icon) no longer overlaps the character after it. The space after it was measured with the wrong font.
 
 - A notification shown on top of a dialog now covers the dialog completely. Before, the dialog's text (button labels, for example) showed through the notification. In general, whatever lies on top now hides everything underneath, text included: dialogs hide everything behind them, an open drop-down list or date picker hides the text below it, and later notifications, tooltips and menus hide earlier ones.
 - The "Jump to latest" button of a scrolling list now covers the list's text instead of letting it show through, and it only appears in lists that follow their newest entry (such as a conversation). Lists that are read from the top, such as a list of changes in a dialog, no longer show a "Jump to latest" button that did nothing.

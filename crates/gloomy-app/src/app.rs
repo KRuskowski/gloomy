@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use winit::event::{ElementState, Event, MouseButton, WindowEvent};
 use winit::event_loop::EventLoop;
-use winit::window::{WindowBuilder, WindowId};
+use winit::window::{Icon, WindowBuilder, WindowId};
 
 /// Context passed to the draw callback with GPU resources.
 pub struct DrawContext<'a> {
@@ -56,6 +56,16 @@ pub struct GloomyApp {
   width: u32,
   height: u32,
   title: String,
+  icon: Option<WindowIcon>,
+  app_id: Option<String>,
+}
+
+/// A window icon as RGBA pixels.
+#[derive(Debug, Clone)]
+struct WindowIcon {
+  rgba: Vec<u8>,
+  width: u32,
+  height: u32,
 }
 
 /// Runtime state during event loop.
@@ -81,7 +91,57 @@ impl GloomyApp {
       width: 800,
       height: 600,
       title: "Gloomy".to_string(),
+      icon: None,
+      app_id: None,
     }
+  }
+
+  /// Sets the window icon from RGBA pixels (`width * height * 4` bytes),
+  /// shown in the title bar and task bar on Windows and X11. Wayland
+  /// compositors take the icon from the desktop file named by
+  /// [`with_app_id`](Self::with_app_id) instead.
+  pub fn with_window_icon(
+    mut self,
+    rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+  ) -> Self {
+    self.icon = Some(WindowIcon { rgba, width, height });
+    self
+  }
+
+  /// Sets the application id: the Wayland `app_id` and the X11
+  /// `WM_CLASS`, which desktops use to find the app's desktop file and
+  /// icon. Ignored on other systems.
+  pub fn with_app_id(mut self, id: impl Into<String>) -> Self {
+    self.app_id = Some(id.into());
+    self
+  }
+
+  fn window_builder(&self) -> WindowBuilder {
+    let mut builder = WindowBuilder::new()
+      .with_title(&self.title)
+      .with_inner_size(winit::dpi::LogicalSize::new(self.width, self.height));
+    if let Some(icon) = &self.icon {
+      match Icon::from_rgba(icon.rgba.clone(), icon.width, icon.height) {
+        Ok(icon) => builder = builder.with_window_icon(Some(icon)),
+        Err(e) => log::warn!("window icon not used: {e}"),
+      }
+    }
+    #[cfg(all(
+      unix,
+      not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "android"
+      ))
+    ))]
+    if let Some(id) = &self.app_id {
+      // Sets the Wayland app_id and the X11 WM_CLASS alike.
+      use winit::platform::wayland::WindowBuilderExtWayland;
+      builder = WindowBuilderExtWayland::with_name(builder, id, id);
+    }
+    builder
   }
 
   /// Sets the initial window title.
@@ -175,12 +235,7 @@ impl GloomyApp {
     let event_loop = EventLoop::new()?;
 
     // Create initial window
-    let window = Arc::new(
-      WindowBuilder::new()
-        .with_title(&self.title)
-        .with_inner_size(winit::dpi::LogicalSize::new(self.width, self.height))
-        .build(&event_loop)?,
-    );
+    let window = Arc::new(self.window_builder().build(&event_loop)?);
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
       backends: wgpu::Backends::all(),
@@ -346,5 +401,28 @@ impl GloomyApp {
 impl Default for GloomyApp {
   fn default() -> Self {
     Self::new()
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn the_icon_and_title_reach_the_window_attributes() {
+    let app = GloomyApp::new()
+      .with_title("chook")
+      .with_window_icon(vec![255; 4 * 4 * 4], 4, 4)
+      .with_app_id("chook-gui");
+    let builder = app.window_builder();
+    let attrs = builder.window_attributes();
+    assert_eq!(attrs.title, "chook");
+    assert!(attrs.window_icon.is_some());
+  }
+
+  #[test]
+  fn an_icon_of_the_wrong_size_is_left_out() {
+    let app = GloomyApp::new().with_window_icon(vec![0; 3], 4, 4);
+    assert!(app.window_builder().window_attributes().window_icon.is_none());
   }
 }

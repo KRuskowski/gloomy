@@ -125,6 +125,9 @@ pub struct VirtualListState {
   seen: usize,
   /// `tick` has been called, so scrolling eases.
   animated: bool,
+  /// The list follows its end (`stick_to_bottom`), so detaching from it
+  /// offers the "jump to latest" pill.
+  follows: bool,
 }
 
 impl Default for VirtualListState {
@@ -142,6 +145,7 @@ impl Default for VirtualListState {
       visible: 0..0,
       seen: 0,
       animated: false,
+      follows: true,
     }
   }
 }
@@ -244,9 +248,11 @@ impl VirtualListState {
     true
   }
 
-  /// Whether the "jump to latest" pill should show.
+  /// Whether the "jump to latest" pill should show: the list follows
+  /// its end (`stick_to_bottom`) but is scrolled away from it. A list
+  /// that never follows its end (a diff, a document) has no pill.
   pub fn shows_jump(&self) -> bool {
-    !self.stuck && self.max_scroll() - self.scroll_y > 2.0
+    self.follows && !self.stuck && self.max_scroll() - self.scroll_y > 2.0
   }
 }
 
@@ -327,6 +333,7 @@ pub(crate) fn layout_list(widget: &mut Widget) {
   if !*stick_to_bottom {
     state.stuck = false;
   }
+  state.follows = *stick_to_bottom;
   if state.at_bottom() {
     state.seen = n;
   }
@@ -485,66 +492,80 @@ pub(crate) fn render_list(widget: &Widget, ctx: &mut RenderContext) {
   }
 
   if state.shows_jump() {
-    let (p, s) = jump_pill_rect(bounds, &style.jump_label);
-    let p = pos + p;
-    let hovered = ctx
-      .interaction
-      .map(|i| i.hovered_action.as_deref() == Some(jump_action(id).as_str()))
-      .unwrap_or(false);
-    paint::fill_rect(
-      ctx,
-      p.x,
-      p.y + 2.0,
-      s.x,
-      s.y,
-      (0.0, 0.0, 0.0, 0.35),
-      s.y * 0.5,
-    );
-    let bg = if hovered {
-      crate::theme::mix(style.jump_background, style.jump_text_color, 0.08)
-    } else {
-      style.jump_background
-    };
-    paint::fill_rect(ctx, p.x, p.y, s.x, s.y, bg, s.y * 0.5);
-    paint::stroke_rect(
-      ctx,
-      p.x,
-      p.y,
-      s.x,
-      s.y,
-      style.jump_border,
-      s.y * 0.5,
-      1.0,
-    );
-    // Down arrow, drawn as a chevron.
-    let ax = p.x + 18.0;
-    let ay = p.y + s.y * 0.5;
-    let c = glam::Vec4::from(style.jump_text_color);
-    ctx.primitives.draw_line(
-      Vec2::new(ax - 4.5, ay - 2.0),
-      Vec2::new(ax, ay + 2.5),
-      1.6,
-      c,
-    );
-    ctx.primitives.draw_line(
-      Vec2::new(ax + 4.5, ay - 2.0),
-      Vec2::new(ax, ay + 2.5),
-      1.6,
-      c,
-    );
-    let m = crate::fonts::line_metrics(crate::fonts::FontFace::Sans, 13.0);
-    let baseline = ay + (m.ascent - m.descent) * 0.5;
-    paint::draw_glyphs(
-      ctx,
-      &style.jump_label,
-      p.x + 32.0,
-      baseline,
-      crate::fonts::FontFace::Sans,
-      13.0,
-      style.jump_text_color,
-    );
+    // On the floating layer, so the items' text does not show through
+    // the pill; a dialog drawn over the list still covers it.
+    ctx.floating(|ctx| draw_jump_pill(ctx, id, bounds, style, pos));
   }
   ctx.pop_scissor();
+}
+
+/// Draws the "jump to latest" pill of list `id` at `pos` (the list's
+/// top-left corner).
+fn draw_jump_pill(
+  ctx: &mut RenderContext,
+  id: &str,
+  bounds: &WidgetBounds,
+  style: &VirtualListStyle,
+  pos: Vec2,
+) {
+  let (p, s) = jump_pill_rect(bounds, &style.jump_label);
+  let p = pos + p;
+  let hovered = ctx
+    .interaction
+    .map(|i| i.hovered_action.as_deref() == Some(jump_action(id).as_str()))
+    .unwrap_or(false);
+  paint::fill_rect(
+    ctx,
+    p.x,
+    p.y + 2.0,
+    s.x,
+    s.y,
+    (0.0, 0.0, 0.0, 0.35),
+    s.y * 0.5,
+  );
+  let bg = if hovered {
+    crate::theme::mix(style.jump_background, style.jump_text_color, 0.08)
+  } else {
+    style.jump_background
+  };
+  paint::fill_rect(ctx, p.x, p.y, s.x, s.y, bg, s.y * 0.5);
+  paint::stroke_rect(
+    ctx,
+    p.x,
+    p.y,
+    s.x,
+    s.y,
+    style.jump_border,
+    s.y * 0.5,
+    1.0,
+  );
+  // Down arrow, drawn as a chevron.
+  let ax = p.x + 18.0;
+  let ay = p.y + s.y * 0.5;
+  let c = glam::Vec4::from(style.jump_text_color);
+  ctx.primitives.draw_line(
+    Vec2::new(ax - 4.5, ay - 2.0),
+    Vec2::new(ax, ay + 2.5),
+    1.6,
+    c,
+  );
+  ctx.primitives.draw_line(
+    Vec2::new(ax + 4.5, ay - 2.0),
+    Vec2::new(ax, ay + 2.5),
+    1.6,
+    c,
+  );
+  let m = crate::fonts::line_metrics(crate::fonts::FontFace::Sans, 13.0);
+  let baseline = ay + (m.ascent - m.descent) * 0.5;
+  paint::draw_glyphs(
+    ctx,
+    &style.jump_label,
+    p.x + 32.0,
+    baseline,
+    crate::fonts::FontFace::Sans,
+    13.0,
+    style.jump_text_color,
+  );
 }
 
 // ── Change detection ─────────────────────────────────────────────────
@@ -1201,6 +1222,9 @@ mod tests {
     layout_list(&mut w);
     assert_eq!(state(&w).scroll_y, 0.0);
     assert_eq!(state(&w).visible_range(), 0..5);
+    // Away from the end, but a list that does not follow its end offers
+    // no "jump to latest".
+    assert!(!state(&w).shows_jump());
   }
 
   #[test]

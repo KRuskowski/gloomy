@@ -8,18 +8,51 @@ use glam::{Vec2, Vec4};
 use std::collections::HashMap;
 
 /// Main renderer managing GPU resources and render passes.
+///
+/// # Drawing order
+///
+/// Everything is drawn in *layers*, lowest first. Each layer draws its
+/// shapes, then its images, then its text, so a layer covers everything
+/// below it, text included. Within a layer, text is drawn after all
+/// shapes, so a shape never covers text of its own layer.
+///
+/// Each widget tree drawn in a frame gets two layers (a [`LayerGroup`]):
+/// one for the tree, and one above it for the tree's floating parts,
+/// such as an open dropdown or a list's "jump to latest" pill. Trees
+/// drawn later in the frame get higher layers: the main tree
+/// (`render_ui`) first, then every layer of the overlay tree
+/// (`ui::render_overlay`), so a dialog covers the whole main tree and a
+/// toast after it covers the dialog.
 pub struct GloomyRenderer {
   primitives: PrimitiveRenderer,
   text: TextRenderer,
-  // Overlay renderers for deferred content (dropdowns, tooltips)
-  overlay_primitives: PrimitiveRenderer,
-  overlay_text: TextRenderer,
   images: ImageRenderer,
   textures: HashMap<String, Texture>,
   width: u32,
   height: u32,
   pub scale_factor: f32,
   clear_color: wgpu::Color,
+  /// Layers handed out this frame.
+  layers_used: u32,
+  /// The layers of the tree being drawn.
+  group: LayerGroup,
+}
+
+/// The two layers of a widget tree: the tree itself, and its floating
+/// parts above it (see [`GloomyRenderer`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LayerGroup {
+  /// The layer the tree is drawn on.
+  pub base: u32,
+  /// The layer above it, for the tree's floating parts.
+  pub floating: u32,
+}
+
+impl LayerGroup {
+  /// The group that starts at layer `base`.
+  pub fn at(base: u32) -> Self {
+    Self { base, floating: base + 1 }
+  }
 }
 
 impl GloomyRenderer {
@@ -37,31 +70,11 @@ impl GloomyRenderer {
     height: u32,
     scale_factor: f32,
   ) -> Self {
-    let primitives = PrimitiveRenderer::new(device, format, width, height);
-    let overlay_primitives =
-      PrimitiveRenderer::new(device, format, width, height);
-
-    // Both layers get all embedded faces (sans, bold, italic, mono), so
-    // rich text and Markdown can switch faces anywhere.
+    // All embedded faces (sans, bold, italic, mono), so rich text and
+    // Markdown can switch faces anywhere.
     let text =
       TextRenderer::with_embedded_fonts(device, format, width, height);
-    let overlay_text =
-      TextRenderer::with_embedded_fonts(device, format, width, height);
-
-    let images = ImageRenderer::new(device, format, width, height);
-
-    Self {
-      primitives,
-      text,
-      overlay_primitives,
-      overlay_text,
-      images,
-      textures: HashMap::new(),
-      width,
-      height,
-      scale_factor,
-      clear_color: wgpu::Color { r: 0.1, g: 0.1, b: 0.12, a: 1.0 },
-    }
+    Self::from_parts(device, format, width, height, scale_factor, text)
   }
 
   /// Creates a renderer with a custom font.
@@ -73,26 +86,52 @@ impl GloomyRenderer {
     scale_factor: f32,
     font_bytes: &[u8],
   ) -> Self {
-    let primitives = PrimitiveRenderer::new(device, format, width, height);
-    let overlay_primitives =
-      PrimitiveRenderer::new(device, format, width, height);
     let text = TextRenderer::new(device, format, width, height, font_bytes);
-    let overlay_text =
-      TextRenderer::new(device, format, width, height, font_bytes);
-    let images = ImageRenderer::new(device, format, width, height);
+    Self::from_parts(device, format, width, height, scale_factor, text)
+  }
 
+  fn from_parts(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+    width: u32,
+    height: u32,
+    scale_factor: f32,
+    text: TextRenderer,
+  ) -> Self {
     Self {
-      primitives,
+      primitives: PrimitiveRenderer::new(device, format, width, height),
       text,
-      overlay_primitives,
-      overlay_text,
-      images,
+      images: ImageRenderer::new(device, format, width, height),
       textures: HashMap::new(),
       width,
       height,
       scale_factor,
       clear_color: wgpu::Color { r: 0.1, g: 0.1, b: 0.12, a: 1.0 },
+      layers_used: 0,
+      group: LayerGroup::at(0),
     }
+  }
+
+  /// Starts the layers of the next widget tree of this frame, above
+  /// everything drawn so far, and makes them current. `render_ui`,
+  /// `render_ui_with_state` and `ui::render_overlay` call it; call it
+  /// yourself only to draw something by hand on top of them.
+  pub fn begin_layer_group(&mut self) -> LayerGroup {
+    self.group = LayerGroup::at(self.layers_used);
+    self.layers_used += 2;
+    self.set_layer(self.group.base);
+    self.group
+  }
+
+  /// The layers of the tree being drawn.
+  pub fn layer_group(&self) -> LayerGroup {
+    self.group
+  }
+
+  fn set_layer(&mut self, layer: u32) {
+    self.primitives.set_layer(layer);
+    self.text.set_layer(layer);
+    self.images.set_layer(layer);
   }
 
   /// Registers a texture with a given name.
@@ -118,10 +157,7 @@ impl GloomyRenderer {
     self.height = height;
     self.scale_factor = scale_factor;
     self.primitives.resize(queue, width, height, scale_factor);
-    self.overlay_primitives.resize(queue, width, height, scale_factor);
     self.text.resize(queue, width, height, scale_factor);
-    self.overlay_text.resize(queue, width, height, scale_factor);
-    self.overlay_text.resize(queue, width, height, scale_factor);
     self.images.resize(queue, width, height);
   }
 
@@ -133,18 +169,22 @@ impl GloomyRenderer {
     )
   }
 
-  /// Access the primitive renderer for drawing shapes.
+  /// Access the primitive renderer for drawing shapes, on the layer of
+  /// the tree being drawn.
   pub fn primitives(&mut self) -> &mut PrimitiveRenderer {
+    self.set_layer(self.group.base);
     &mut self.primitives
   }
 
-  /// Access the text renderer.
+  /// Access the text renderer, on the layer of the tree being drawn.
   pub fn text(&mut self) -> &mut TextRenderer {
+    self.set_layer(self.group.base);
     &mut self.text
   }
 
-  /// Access the image renderer.
+  /// Access the image renderer, on the layer of the tree being drawn.
   pub fn images(&mut self) -> &mut ImageRenderer {
+    self.set_layer(self.group.base);
     &mut self.images
   }
 
@@ -153,14 +193,11 @@ impl GloomyRenderer {
     &mut self.textures
   }
 
-  /// Splits the renderer into mutable references components.
-
-  /// Adds a font under `name` for widgets and rich text that name it, in
-  /// the main and the overlay layer. Text layout measures it with its own
-  /// metrics (see `fonts::register_font`).
+  /// Adds a font under `name` for widgets and rich text that name it.
+  /// Text layout measures it with its own metrics (see
+  /// `fonts::register_font`).
   pub fn add_font(&mut self, name: &str, font_bytes: &[u8]) {
     self.text.add_font(name, font_bytes);
-    self.overlay_text.add_font(name, font_bytes);
   }
 
   /// Draws text at the specified position with an optional font.
@@ -174,7 +211,7 @@ impl GloomyRenderer {
     color: Vec4,
     font_name: Option<&str>,
   ) {
-    self.text.draw(
+    self.text().draw(
       device,
       queue,
       text,
@@ -196,7 +233,7 @@ impl GloomyRenderer {
     size: f32,
     color: Vec4,
   ) {
-    self.text.draw(
+    self.text().draw(
       device,
       queue,
       text,
@@ -216,11 +253,12 @@ impl GloomyRenderer {
   /// Prepares all draw commands for submission.
   pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
     self.primitives.prepare(device, queue);
-    self.overlay_primitives.prepare(device, queue);
     self.images.prepare(device, queue);
   }
 
-  /// Renders a frame to the given texture view.
+  /// Renders a frame to the given texture view: layer by layer, each
+  /// one's shapes, images and text (see [`GloomyRenderer`]). Starts the
+  /// next frame afterwards.
   pub fn render(
     &mut self,
     encoder: &mut wgpu::CommandEncoder,
@@ -228,10 +266,22 @@ impl GloomyRenderer {
     device: &wgpu::Device,
     queue: &wgpu::Queue,
   ) {
-    // Primitives pass
+    let top = [
+      self.primitives.top_layer(),
+      self.images.top_layer(),
+      self.text.top_layer(),
+    ]
+    .into_iter()
+    .flatten()
+    .max();
+    // Text is laid out here rather than in `prepare`, as it always was,
+    // so text queued between the two calls is still drawn.
+    self.text.prepare(device, queue);
+
+    // Clear.
     {
-      let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("GloomyPrimitivesPass"),
+      encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("GloomyClearPass"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
           view,
           resolve_target: None,
@@ -244,58 +294,39 @@ impl GloomyRenderer {
         timestamp_writes: None,
         occlusion_query_set: None,
       });
-      self.primitives.render(&mut rp);
     }
 
-    // Images pass (before text)
-    {
-      let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("GloomyImagePass"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-          view,
-          resolve_target: None,
-          ops: wgpu::Operations {
-            load: wgpu::LoadOp::Load,
-            store: wgpu::StoreOp::Store,
-          },
-        })],
-        depth_stencil_attachment: None,
-        timestamp_writes: None,
-        occlusion_query_set: None,
-      });
-      self.images.render(&mut rp);
-    }
-    self.images.clear(); // Clear instance list after render
-
-    // Text pass (now manages its own passes)
-    // Text pass (now manages its own passes)
-    // Text pass (now manages its own passes)
-    self.text.render(encoder, view, device, queue);
-
-    // --- Overlay Primitives Pass ---
-    {
-      let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("GloomyOverlayPrimitivesPass"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-          view,
-          resolve_target: None,
-          ops: wgpu::Operations {
-            load: wgpu::LoadOp::Load, // Overlay on top of existing
-            store: wgpu::StoreOp::Store,
-          },
-        })],
-        depth_stencil_attachment: None,
-        timestamp_writes: None,
-        occlusion_query_set: None,
-      });
-      self.overlay_primitives.render(&mut rp);
+    for layer in 0..=top.unwrap_or(0) {
+      if self.primitives.has_layer(layer) || self.images.has_layer(layer) {
+        let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+          label: Some("GloomyLayerPass"),
+          color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            resolve_target: None,
+            ops: wgpu::Operations {
+              load: wgpu::LoadOp::Load,
+              store: wgpu::StoreOp::Store,
+            },
+          })],
+          depth_stencil_attachment: None,
+          timestamp_writes: None,
+          occlusion_query_set: None,
+        });
+        self.primitives.render_layer(&mut rp, layer);
+        self.images.render_layer(&mut rp, layer);
+      }
+      self.text.render_layer(encoder, view, layer);
     }
 
-    // --- Overlay Text Pass ---
-    self.overlay_text.render(encoder, view, device, queue);
+    self.primitives.end_frame();
+    self.images.clear();
+    self.text.end_frame();
+    self.layers_used = 0;
+    self.group = LayerGroup::at(0);
   }
 
-  /// Splits renderer to access main layers mutably.
+  /// Splits renderer to access the layer of the tree being drawn
+  /// mutably.
   pub fn split_mut(
     &mut self,
   ) -> (
@@ -304,6 +335,7 @@ impl GloomyRenderer {
     &mut ImageRenderer,
     &mut HashMap<String, Texture>,
   ) {
+    self.set_layer(self.group.base);
     (
       &mut self.primitives,
       &mut self.text,
@@ -312,7 +344,8 @@ impl GloomyRenderer {
     )
   }
 
-  /// Splits renderer to access the overlay layers together with the
+  /// Splits renderer to access the floating layer of the tree being
+  /// drawn (above all of the tree, text included) together with the
   /// image renderer and textures, as a `RenderContext` needs them.
   pub fn split_overlay_layers_mut(
     &mut self,
@@ -322,18 +355,23 @@ impl GloomyRenderer {
     &mut ImageRenderer,
     &mut HashMap<String, Texture>,
   ) {
+    self.set_layer(self.group.floating);
     (
-      &mut self.overlay_primitives,
-      &mut self.overlay_text,
+      &mut self.primitives,
+      &mut self.text,
       &mut self.images,
       &mut self.textures,
     )
   }
 
-  /// Splits renderer to access overlay layers mutably
+  /// Splits renderer to access the floating layer of the tree being
+  /// drawn: above all of the tree, text included, and below the next
+  /// tree (an overlay drawn after it). Dropdowns and date pickers that
+  /// open over other widgets draw here.
   pub fn split_overlay_mut(
     &mut self,
   ) -> (&mut PrimitiveRenderer, &mut TextRenderer) {
-    (&mut self.overlay_primitives, &mut self.overlay_text)
+    self.set_layer(self.group.floating);
+    (&mut self.primitives, &mut self.text)
   }
 }

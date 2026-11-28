@@ -1,6 +1,16 @@
 # Overlays: dialogs and toasts
 
-Gloomy's renderer draws all shapes of a frame before all text, so a widget placed on top of others in the same tree lets the text underneath shine through. Floating UI therefore goes into a separate *overlay layer*: a second widget tree, the size of the window, rendered after the main one with `ui::render_overlay` (headless: `HeadlessRenderer::render_with_overlay`, driver: `GloomyDriver::render_with_overlay`).
+Within one widget tree, Gloomy's renderer draws all shapes before all text, so a widget placed on top of others in the same tree lets the text underneath shine through. Floating UI therefore goes into a separate *overlay layer*: a second widget tree, the size of the window, rendered after the main one with `ui::render_overlay` (headless: `HeadlessRenderer::render_with_overlay`, driver: `GloomyDriver::render_with_overlay`).
+
+## Drawing order
+
+The renderer draws in layers, lowest first, and each layer draws its shapes, then its images, then its text. A layer therefore covers everything below it, text included.
+
+1. The main tree (`render_ui`).
+2. The main tree's floating parts: an open dropdown or date picker, a list's "jump to latest" pill. They cover the whole main tree.
+3. The overlay tree (`ui::render_overlay`). When its root is a free-layout container (`Direction::None`, which `overlay::stack`, `modal_layer` and `ToastQueue::layer` build), each child of the root is a layer of its own, later children on top: in `stack(vec![dialog, toasts, tooltip, menu], size)` a toast covers the dialog, text included, and the menu covers both. Each of these layers again has its floating parts right above it, so the pill of a list inside a dialog stays below a toast. Only the root's children are split: a stack nested inside a child is drawn as one layer, so to put something above an existing overlay, add it to the root's children instead of wrapping the root in another stack.
+
+A dialog therefore covers everything of the main tree, including its floating parts. The layers come from `GloomyRenderer::begin_layer_group`, which `render_ui` and `render_overlay` call; `RenderContext::floating` draws a widget's own floating parts.
 
 ```rust
 // Each frame:
@@ -46,7 +56,7 @@ Kinds `Info`, `Success`, `Warning` and `Error` set the accent bar color. Text is
 
 ## Combining layers
 
-`overlay::stack(vec![toasts, tooltip, menu], size)` puts several layers into one, later ones on top (`None` when the list is empty). The layers are plain `Container`s with `Direction::None`, so any free-layout container works too.
+`overlay::stack(vec![dialog, toasts, tooltip, menu], size)` puts several layers into one, later ones on top (`None` when the list is empty). Each one covers the ones before it completely, text included (see [drawing order](#drawing-order)). The layers are plain `Container`s with `Direction::None`, so any free-layout container works too.
 
 ## Tooltips
 

@@ -68,29 +68,27 @@ impl FontRegistry {
 /// Text renderer wrapping wgpu_text for TTF rendering.
 pub struct TextRenderer {
   brush: wgpu_text::TextBrush<FontArc>,
-  clip_brushes: HashMap<(u32, u32, u32, u32), wgpu_text::TextBrush<FontArc>>,
+  /// Brushes for each layer and clip rectangle other than layer 0
+  /// without a clip, which `brush` draws. A brush draws one batch of
+  /// text per frame, so every batch needs its own.
+  clip_brushes: HashMap<BrushKey, wgpu_text::TextBrush<FontArc>>,
   format: wgpu::TextureFormat,
   fonts: HashMap<String, FontId>,
   font_instances: Vec<FontArc>,
   font_registry: FontRegistry,
   /// Cache for glyph dimensions: (char, size_x10, font id) -> width
   glyph_cache: HashMap<(char, u32, usize), f32>,
-  /// Clip rectangles drawn in the current frame; brushes for other
-  /// rectangles are dropped after rendering.
-  used_clips: std::collections::HashSet<(u32, u32, u32, u32)>,
+  /// Brushes drawn in the current frame; clip brushes not drawn are
+  /// dropped after rendering.
+  used_clips: std::collections::HashSet<BrushKey>,
   width: u32,
   height: u32,
-  pending: Vec<(
-    String,
-    Vec2,
-    f32,
-    Vec4,
-    Option<(u32, u32, u32, u32)>,
-    HorizontalAlign,
-    Option<String>,
-    Option<f32>,
-  )>,
+  /// Queued texts and the layer each goes to.
+  pending: Vec<(PendingText, u32)>,
+  /// The text batches prepared by `prepare`, in drawing order.
+  groups: Vec<TextGroup>,
   current_scissor: Option<(u32, u32, u32, u32)>,
+  current_layer: u32,
   screen_size: Vec2,
   pub scale_factor: f32,
   /// Fonts of this renderer's own before the shared font table (see
@@ -115,6 +113,16 @@ struct Prepared {
   /// the tallest font on it, and fallback fonts (CJK, emoji) are often
   /// taller than the primary one.
   lift: f32,
+}
+
+/// A brush's layer and clip rectangle.
+type BrushKey = (u32, Option<(u32, u32, u32, u32)>);
+
+/// Texts of one layer and clip rectangle, queued on one brush, with the
+/// color glyph quads they draw.
+struct TextGroup {
+  key: BrushKey,
+  color_range: std::ops::Range<u32>,
 }
 
 /// A queued text: string, position, size, color, clip rectangle,
@@ -211,7 +219,9 @@ impl TextRenderer {
       width,
       height,
       pending: Vec::new(),
+      groups: Vec::new(),
       current_scissor: None,
+      current_layer: 0,
       screen_size: Vec2::new(width as f32, height as f32),
       scale_factor: 1.0,
       glyph_cache: HashMap::new(),
@@ -251,7 +261,9 @@ impl TextRenderer {
       width,
       height,
       pending: Vec::new(),
+      groups: Vec::new(),
       current_scissor: None,
+      current_layer: 0,
       screen_size: Vec2::new(width as f32, height as f32),
       scale_factor: 1.0,
       glyph_cache: HashMap::new(),
@@ -676,6 +688,23 @@ impl TextRenderer {
     old
   }
 
+  /// Sets the layer the next texts go to and returns the previous one.
+  /// Layers are drawn in ascending order, each one's shapes, images and
+  /// text before the next layer (see `GloomyRenderer`).
+  pub fn set_layer(&mut self, layer: u32) -> u32 {
+    std::mem::replace(&mut self.current_layer, layer)
+  }
+
+  /// The layer the next texts go to.
+  pub fn layer(&self) -> u32 {
+    self.current_layer
+  }
+
+  /// The highest layer with text queued this frame.
+  pub fn top_layer(&self) -> Option<u32> {
+    self.pending.iter().map(|p| p.1).max()
+  }
+
   /// Queues text for rendering.
   pub fn draw(
     &mut self,
@@ -689,14 +718,17 @@ impl TextRenderer {
     font_name: Option<&str>,
   ) {
     self.pending.push((
-      text.to_string(),
-      pos,
-      size,
-      color,
-      self.current_scissor,
-      align,
-      font_name.map(|s| s.to_string()),
-      None,
+      (
+        text.to_string(),
+        pos,
+        size,
+        color,
+        self.current_scissor,
+        align,
+        font_name.map(|s| s.to_string()),
+        None,
+      ),
+      self.current_layer,
     ));
   }
 
@@ -715,18 +747,23 @@ impl TextRenderer {
     max_width: f32,
   ) {
     self.pending.push((
-      text.to_string(),
-      pos,
-      size,
-      color,
-      self.current_scissor,
-      align,
-      font_name.map(|s| s.to_string()),
-      Some(max_width),
+      (
+        text.to_string(),
+        pos,
+        size,
+        color,
+        self.current_scissor,
+        align,
+        font_name.map(|s| s.to_string()),
+        Some(max_width),
+      ),
+      self.current_layer,
     ));
   }
 
-  /// Renders each clip region separately so a pass contains only its own glyphs.
+  /// Renders all queued text, layer by layer, each clip region in a
+  /// pass of its own. `GloomyRenderer` uses `prepare`, `render_layer`
+  /// and `end_frame` instead, so shapes can go between the layers.
   pub fn render(
     &mut self,
     encoder: &mut wgpu::CommandEncoder,
@@ -734,6 +771,20 @@ impl TextRenderer {
     device: &wgpu::Device,
     queue: &wgpu::Queue,
   ) {
+    let top = self.top_layer();
+    self.prepare(device, queue);
+    if let Some(top) = top {
+      for layer in 0..=top {
+        self.render_layer(encoder, view, layer);
+      }
+    }
+    self.end_frame();
+  }
+
+  /// Lays out the queued text of all layers and uploads it, one brush
+  /// per layer and clip rectangle. Draw it with `render_layer`.
+  pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+    self.groups.clear();
     if self.pending.is_empty() {
       return;
     }
@@ -742,25 +793,27 @@ impl TextRenderer {
     let width = self.width;
     let height = self.height;
 
-    self.pending.sort_by(|a, b| b.4.cmp(&a.4));
+    // By layer, then by clip rectangle; the stable sort keeps the order
+    // texts were queued in within a batch.
+    self.pending.sort_by(|a, b| a.1.cmp(&b.1).then(b.0 .4.cmp(&a.0 .4)));
     let pending = std::mem::take(&mut self.pending);
     // Pick each character's font first: finding a fallback can add fonts
     // to the shared table, and the brushes must have them before drawing.
     // Fonts registered since the last frame are needed as primary fonts.
     self.sync_fonts(device);
     let primaries: Vec<FontId> =
-      pending.iter().map(|p| self.font_id_for(p.6.as_deref())).collect();
+      pending.iter().map(|p| self.font_id_for(p.0 .6.as_deref())).collect();
     let runs: Vec<Vec<FontRun>> = pending
       .iter()
       .zip(&primaries)
-      .map(|(p, primary)| self.font_runs(&p.0, *primary))
+      .map(|(p, primary)| self.font_runs(&p.0 .0, *primary))
       .collect();
     self.sync_fonts(device);
     let runs: Vec<Prepared> = runs
       .into_iter()
       .zip(pending.iter().zip(&primaries))
       .map(|(runs, (p, primary))| {
-        let lift = self.lift_for(*primary, &runs, p.2);
+        let lift = self.lift_for(*primary, &runs, p.0 .2);
         Prepared { runs, lift }
       })
       .collect();
@@ -775,46 +828,69 @@ impl TextRenderer {
     if let Some(c) = self.color.as_mut() {
       c.begin_frame();
     }
-    // Clip groups, with the color glyphs each one draws.
-    let mut groups = Vec::new();
+    // Batches of one layer and clip rectangle, with the color glyphs
+    // each one draws.
+    let mut spans = Vec::new();
     let mut start = 0;
     while start < pending.len() {
-      let scissor = pending[start].4;
+      let key: BrushKey = (pending[start].1, pending[start].0 .4);
       let mut end = start + 1;
-      while end < pending.len() && pending[end].4 == scissor {
+      while end < pending.len() && (pending[end].1, pending[end].0 .4) == key {
         end += 1;
       }
       let first = self.color.as_ref().map_or(0, |c| c.len());
       if any_color {
         for i in start..end {
-          self.queue_color_glyphs(queue, &pending[i], &runs[i]);
+          self.queue_color_glyphs(queue, &pending[i].0, &runs[i]);
         }
       }
       let last = self.color.as_ref().map_or(0, |c| c.len());
-      groups.push((start, end, scissor, first..last));
+      spans.push((start, end));
+      self.groups.push(TextGroup { key, color_range: first..last });
       start = end;
     }
     if let Some(c) = self.color.as_mut() {
       c.prepare(device, queue, width, height);
     }
-    for (start, end, scissor, color_range) in groups {
+    for (group, (start, end)) in self.groups.iter().zip(spans) {
       let sections = (start..end)
-        .map(|i| section_for(&pending[i], &runs[i], scale))
+        .map(|i| section_for(&pending[i].0, &runs[i], scale))
         .collect::<Vec<_>>();
-      if let Some(rect) = scissor {
-        self.used_clips.insert(rect);
-        if !self.clip_brushes.contains_key(&rect) {
-          let brush = BrushBuilder::using_fonts(self.font_instances.clone())
+      let key = group.key;
+      let brush = if key == (0, None) {
+        &mut self.brush
+      } else {
+        self.used_clips.insert(key);
+        let fonts = &self.font_instances;
+        let format = self.format;
+        self.clip_brushes.entry(key).or_insert_with(|| {
+          BrushBuilder::using_fonts(fonts.clone())
             .initial_cache_size((2048, 2048))
-            .build(device, width, height, self.format);
-          self.clip_brushes.insert(rect, brush);
-        }
-      }
-      let brush = match scissor {
-        Some(rect) => self.clip_brushes.get_mut(&rect).unwrap(),
-        None => &mut self.brush,
+            .build(device, width, height, format)
+        })
       };
       brush.queue(device, queue, sections).unwrap();
+    }
+  }
+
+  /// Draws the text of `layer` prepared by `prepare`, one render pass
+  /// per clip rectangle.
+  pub fn render_layer(
+    &self,
+    encoder: &mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+    layer: u32,
+  ) {
+    let width = self.width;
+    let height = self.height;
+    for group in self.groups.iter().filter(|g| g.key.0 == layer) {
+      let brush = match group.key {
+        (0, None) => &self.brush,
+        key => match self.clip_brushes.get(&key) {
+          Some(b) => b,
+          None => continue,
+        },
+      };
       let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("GloomyTextPass"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -829,7 +905,7 @@ impl TextRenderer {
         timestamp_writes: None,
         occlusion_query_set: None,
       });
-      if let Some((x, y, w, h)) = scissor {
+      if let Some((x, y, w, h)) = group.key.1 {
         let sx = x.min(width);
         let sy = y.min(height);
         rpass.set_scissor_rect(sx, sy, w.min(width - sx), h.min(height - sy));
@@ -838,17 +914,22 @@ impl TextRenderer {
       }
       brush.draw(&mut rpass);
       if let Some(c) = &self.color {
-        c.draw(&mut rpass, color_range);
+        c.draw(&mut rpass, group.color_range.clone());
       }
     }
+  }
 
+  /// Ends the frame once every layer is drawn.
+  pub fn end_frame(&mut self) {
+    self.groups.clear();
     // Each clip brush owns a large glyph atlas. Drop the ones this frame
     // did not use, so a clip rectangle that changes size every frame (a
-    // growing text box) does not pile up atlases.
+    // growing text box) does not pile up atlases. Unclipped brushes of
+    // other layers are kept: there are only as many as layers in use.
     let used = std::mem::take(&mut self.used_clips);
-    self.clip_brushes.retain(|rect, _| used.contains(rect));
-
+    self.clip_brushes.retain(|key, _| key.1.is_none() || used.contains(key));
     self.current_scissor = None;
+    self.current_layer = 0;
   }
 
   /// Lays out a queued text the way the glyph brush will and queues the
@@ -968,16 +1049,18 @@ impl TextRenderer {
   pub fn capture(&self, start_index: usize) -> TextSnapshot {
     let mut pending = Vec::new();
     if start_index < self.pending.len() {
-      pending.extend_from_slice(&self.pending[start_index..]);
+      pending.extend(self.pending[start_index..].iter().map(|p| p.0.clone()));
     }
     TextSnapshot { pending }
   }
 
+  /// Queues the texts of `snapshot` again, moved by `offset`, on the
+  /// current layer.
   pub fn replay(&mut self, snapshot: &TextSnapshot, offset: Vec2) {
     for item in &snapshot.pending {
       let mut new_item = item.clone();
       new_item.1 += offset;
-      self.pending.push(new_item);
+      self.pending.push((new_item, self.current_layer));
     }
   }
 }

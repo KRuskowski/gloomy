@@ -55,7 +55,12 @@ pub struct RenderContext<'a> {
   pub surface_width: u32,
   pub surface_height: u32,
   pub scale_factor: f32, // Added scale factor
-  pub overlay_queue: Vec<(Widget, Vec2)>, // Widget + Absolute Position
+  /// Widgets drawn after the tree on its floating layer (an expanded
+  /// dropdown's list), each with its absolute position.
+  pub overlay_queue: Vec<(Widget, Vec2)>,
+  /// The layer of the tree being drawn; its floating layer is the next
+  /// one (see `GloomyRenderer`).
+  pub tree_layer: u32,
   pub data_provider: Option<&'a dyn crate::data_source::DataProvider>,
   /// The part of a list selection that falls on the list item being
   /// drawn (set by `VirtualList` while drawing its items).
@@ -101,6 +106,7 @@ impl<'a> RenderContext<'a> {
       >,
     >,
   ) -> Self {
+    let tree_layer = primitives.layer();
     Self {
       primitives,
       text,
@@ -116,6 +122,7 @@ impl<'a> RenderContext<'a> {
       surface_height,
       scale_factor, // Init field
       overlay_queue: Vec::new(),
+      tree_layer,
       data_provider,
       selection_scope: None,
       widget_tracker,
@@ -145,6 +152,26 @@ impl<'a> RenderContext<'a> {
     self.primitives.set_scissor(self.current_scissor);
     self.text.set_scissor(self.current_scissor);
     self.images.set_scissor(self.current_scissor);
+  }
+
+  /// Sets the layer the next shapes, images and text go to and returns
+  /// the previous one.
+  pub fn set_layer(&mut self, layer: u32) -> u32 {
+    self.text.set_layer(layer);
+    self.images.set_layer(layer);
+    self.primitives.set_layer(layer)
+  }
+
+  /// Draws what `f` draws on the floating layer of the tree: above all
+  /// of the tree, text included, but below anything drawn after the
+  /// tree (an overlay, a dialog). For widgets' own floating parts, such
+  /// as a list's "jump to latest" pill. The clip rectangle stays.
+  pub fn floating<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+    let floating = crate::renderer::LayerGroup::at(self.tree_layer).floating;
+    let old = self.set_layer(floating);
+    let r = f(self);
+    self.set_layer(old);
+    r
   }
 
   pub fn pop_scissor(&mut self) {
@@ -2607,8 +2634,11 @@ pub fn render_widget(widget: &Widget, ctx: &mut RenderContext) {
   }
 }
 
-/// Convenience function to render a widget with the renderer.
-/// Convenience function to render a widget with the renderer.
+/// Renders a widget tree above everything drawn before it in the frame
+/// (usually nothing: it is the main tree). Dropdowns and date pickers
+/// that open over other widgets, and lists' "jump to latest" pills, go
+/// on the tree's floating layer, above all of the tree; an overlay drawn
+/// afterwards with `render_overlay` covers both.
 pub fn render_ui(
   widget: &Widget,
   renderer: &mut crate::renderer::GloomyRenderer,
@@ -2635,9 +2665,18 @@ pub fn render_ui(
   }
 }
 
-/// Renders a widget tree into the overlay layer, which is drawn after
-/// (on top of) everything `render_ui` drew, text included. Use it for
-/// dialogs, toasts and other floating layers (see `overlay`).
+/// Renders an overlay tree (dialogs, toasts, menus, tooltips) above
+/// everything drawn before it in the frame, text included: the main
+/// tree drawn with `render_ui` and that tree's floating parts.
+///
+/// When the root is a free-layout container (`Direction::None`, as
+/// `overlay::stack`, `overlay::modal_layer` and `ToastQueue::layer`
+/// build), each child is drawn as a layer of its own, later children
+/// covering earlier ones completely: put a dialog first and toasts after
+/// it, and a toast covers the dialog's text. Only the root is split: a
+/// stack nested in one of its children is drawn as one layer, so add
+/// layers to the root rather than wrapping it. Any other root is drawn
+/// as one layer.
 pub fn render_overlay(
   widget: &Widget,
   renderer: &mut crate::renderer::GloomyRenderer,
@@ -2645,26 +2684,94 @@ pub fn render_overlay(
   queue: &wgpu::Queue,
   interaction: Option<&InteractionState>,
 ) {
+  match widget {
+    Widget::Container { layout, children, bounds, style, .. }
+      if layout.direction == crate::layout::Direction::None =>
+    {
+      let pos = Vec2::new(bounds.x, bounds.y);
+      let size = Vec2::new(bounds.width, bounds.height);
+      render_layer_group(renderer, device, queue, interaction, |ctx| {
+        draw_box(ctx, pos, size, style);
+      });
+      for child in children {
+        render_layer_group(renderer, device, queue, interaction, |ctx| {
+          ctx.offset = pos;
+          render_widget(child, ctx);
+        });
+      }
+    }
+    _ => {
+      render_layer_group(renderer, device, queue, interaction, |ctx| {
+        render_widget(widget, ctx);
+      });
+    }
+  }
+}
+
+/// Draws what `draw` draws in a new layer group above everything drawn
+/// so far, then the floating parts it queued.
+fn render_layer_group(
+  renderer: &mut crate::renderer::GloomyRenderer,
+  device: &wgpu::Device,
+  queue: &wgpu::Queue,
+  interaction: Option<&InteractionState>,
+  draw: impl FnOnce(&mut RenderContext),
+) {
+  renderer.begin_layer_group();
   let size = renderer.size();
   let scale_factor = renderer.scale_factor;
-  let (primitives, text, images, textures) =
-    renderer.split_overlay_layers_mut();
-  let mut ctx = RenderContext::new(
-    primitives,
-    text,
-    images,
-    textures,
-    device,
-    queue,
-    interaction,
-    size.x as u32,
-    size.y as u32,
-    scale_factor,
-    None,
-    None,
-    None,
-  );
-  render_widget(widget, &mut ctx);
+  let mut deferred_draws: Vec<DeferredDraw> = Vec::new();
+  {
+    let (primitives, text, images, textures) = renderer.split_mut();
+    let mut ctx = RenderContext::new(
+      primitives,
+      text,
+      images,
+      textures,
+      device,
+      queue,
+      interaction,
+      size.x as u32,
+      size.y as u32,
+      scale_factor,
+      None,
+      None,
+      Some(&mut deferred_draws),
+    );
+    draw(&mut ctx);
+    render_overlay_queue(&mut ctx);
+  }
+  for draw_op in deferred_draws {
+    draw_op(renderer, device, queue);
+  }
+}
+
+/// A draw run after a tree, on its floating layer (an open date picker).
+type DeferredDraw = Box<
+  dyn FnOnce(
+    &mut crate::renderer::GloomyRenderer,
+    &wgpu::Device,
+    &wgpu::Queue,
+  ),
+>;
+
+/// Draws the widgets queued in `ctx.overlay_queue` (expanded dropdown
+/// lists) on the floating layer of the tree.
+fn render_overlay_queue(ctx: &mut RenderContext) {
+  ctx.floating(|ctx| {
+    while !ctx.overlay_queue.is_empty() {
+      let overlays: Vec<(Widget, Vec2)> =
+        ctx.overlay_queue.drain(..).collect();
+      for (mut overlay, abs_pos) in overlays {
+        let prev_offset = ctx.offset;
+        ctx.offset = abs_pos;
+        let b = overlay.bounds();
+        compute_layout(&mut overlay, 0.0, 0.0, b.width, b.height);
+        render_widget(&overlay, ctx);
+        ctx.offset = prev_offset;
+      }
+    }
+  });
 }
 
 /// Renders a widget with optional state tracking for performance.
@@ -2686,6 +2793,9 @@ pub fn render_ui_with_state(
     >,
   >,
 ) {
+  // The tree gets layers above everything drawn before it this frame;
+  // `deferred_draws` go on its floating layer.
+  renderer.begin_layer_group();
   let size = renderer.size();
   let surface_width = size.x as u32;
   let surface_height = size.y as u32;
@@ -2711,17 +2821,7 @@ pub fn render_ui_with_state(
   render_widget(widget, &mut ctx);
 
   // Render queued overlays (e.g. expanded dropdowns).
-  while !ctx.overlay_queue.is_empty() {
-    let overlays: Vec<(Widget, Vec2)> = ctx.overlay_queue.drain(..).collect();
-    for (mut overlay, abs_pos) in overlays {
-      let prev_offset = ctx.offset;
-      ctx.offset = abs_pos;
-      let b = overlay.bounds();
-      compute_layout(&mut overlay, 0.0, 0.0, b.width, b.height);
-      render_widget(&overlay, &mut ctx);
-      ctx.offset = prev_offset;
-    }
-  }
+  render_overlay_queue(&mut ctx);
 }
 
 /// Performs a hit test on the widget tree.

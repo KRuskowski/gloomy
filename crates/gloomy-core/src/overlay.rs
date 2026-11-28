@@ -3,9 +3,11 @@
 //! Both helpers build an *overlay layer*: a free-layout widget tree the
 //! size of the window, drawn on top of the main UI with
 //! `ui::render_overlay` (or `HeadlessRenderer::render_with_overlay`).
-//! A separate layer is needed because the renderer draws all shapes
-//! before all text; in the same tree, text underneath would shine
-//! through a dialog.
+//! A separate layer is needed because, within one tree, the renderer
+//! draws all shapes before all text; in the same tree, text underneath
+//! would shine through a dialog. Layers stacked with [`stack`] are each
+//! drawn above the ones before them, text included, so a toast covers a
+//! dialog (see `GloomyRenderer` for the drawing order).
 //!
 //! - [`modal_layer`] dims the UI with a click-catching scrim and centers
 //!   a dialog card. Clicks on the scrim report [`SCRIM_ACTION`]; buttons
@@ -350,9 +352,10 @@ impl ToastQueue {
   }
 }
 
-/// Puts several overlay layers (toasts, a tooltip, a menu, a dialog)
-/// into one layer of `size`, later ones on top. `None` when there are
-/// none.
+/// Puts several overlay layers (a dialog, toasts, a tooltip, a menu)
+/// into one layer of `size`, later ones on top: `ui::render_overlay`
+/// draws each above the ones before it, text included. `None` when
+/// there are none.
 pub fn stack(layers: Vec<Widget>, size: Vec2) -> Option<Widget> {
   match layers.len() {
     0 => None,

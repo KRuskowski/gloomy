@@ -67,7 +67,7 @@ These modules in `gloomy-core` work together for text-heavy UIs such as chat cli
 - `text_area`: the `TextArea` widget and the input routing functions `handle_input_event`, `handle_pointer_event` and `scroll_at`. Editing state is kept in `InteractionState` by widget id.
 - `markdown`: Markdown to rich text blocks, block layout, the `Markdown` widget and its incremental `MarkdownDocument` cache.
 - `virtual_list`: the `VirtualList` widget, which lays out and draws only visible items using cached heights from `layout_engine::measure_height`.
-- `tab_bar`, `overlay`: the `TabBar` widget, and modal dialogs and toasts built as an overlay layer drawn by `ui::render_overlay` after the main tree, because the renderer draws all shapes before all text.
+- `tab_bar`, `overlay`: the `TabBar` widget, and modal dialogs and toasts built as an overlay layer drawn by `ui::render_overlay` after the main tree. The renderer draws in layers (each layer's shapes, images, then text): the main tree, its floating parts (open dropdowns, a list's jump pill), then each child of the overlay root, so later layers cover earlier ones, text included (see `GloomyRenderer` and [overlays](overlays.md#drawing-order)).
 - `paint`: small drawing helpers (rectangles, laid-out text) shared by these widgets.
 
 - `fonts`: a process-wide font table (embedded faces, registered fonts, system fallback fonts found with `fontdb`) and the fallback rules; `color_glyphs` draws color bitmap emoji from an atlas inside the text pass. See [fonts.md](fonts.md).

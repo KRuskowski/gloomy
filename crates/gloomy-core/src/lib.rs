@@ -69,7 +69,7 @@ pub use layout_engine::compute_layout;
 pub use markdown::{CodeHighlighter, Highlighter, MarkdownStyle};
 pub use primitives::{Instance, PrimitiveRenderer};
 pub use rect::Rect;
-pub use renderer::GloomyRenderer;
+pub use renderer::{GloomyRenderer, LayerGroup};
 pub use style::{
   Border, BorderStyle, BoxStyle, ButtonStyle, GlobalStyle, Gradient, Shadow,
   TextInputStyle,

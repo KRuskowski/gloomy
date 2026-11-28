@@ -52,6 +52,12 @@ All notable changes to Gloomy are listed here, newest first. Gloomy is in early 
 
 ### Fixed
 
+- A notification shown on top of a dialog now covers the dialog completely. Before, the dialog's text (button labels, for example) showed through the notification. In general, whatever lies on top now hides everything underneath, text included: dialogs hide everything behind them, an open drop-down list or date picker hides the text below it, and later notifications, tooltips and menus hide earlier ones.
+- The "Jump to latest" button of a scrolling list now covers the list's text instead of letting it show through, and it only appears in lists that follow their newest entry (such as a conversation). Lists that are read from the top, such as a list of changes in a dialog, no longer show a "Jump to latest" button that did nothing.
+- Images inside dialogs are now shown; before, they were hidden behind the dialog's background.
+- Drop-down lists and date pickers inside dialogs now open; before, they stayed closed.
+- The application no longer slows down and uses more and more memory the longer a window stays open. Shapes drawn for earlier pictures were kept and sent to the graphics card again with every new picture.
+
 - The short tag names in rich text that the documentation promises, `<c="#hex">`, `<s="20">` and `<f="name">`, now work. Before, text using them was shown with its tags instead of in color.
 - Rows and columns without a fixed size now take the room of all their children together, not just of the largest one, so content nested in them no longer overlaps what comes after.
 - Email fields with the `Email` validation rule now accept valid addresses. Before, the rule's pattern was itself invalid, so every email address was reported as an error.

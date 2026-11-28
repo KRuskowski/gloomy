@@ -23,6 +23,8 @@ pub struct Batch {
   pub start_index: u32,
   pub count: u32,
   pub scissor: Option<(u32, u32, u32, u32)>,
+  /// Drawing layer (see `GloomyRenderer`).
+  pub layer: u32,
 }
 
 pub struct ImageRenderer {
@@ -34,6 +36,7 @@ pub struct ImageRenderer {
   instance_buffer: wgpu::Buffer,
   batches: Vec<Batch>,
   current_scissor: Option<(u32, u32, u32, u32)>,
+  current_layer: u32,
   screen_size: Vec2,
 }
 
@@ -181,6 +184,7 @@ impl ImageRenderer {
       instance_buffer,
       batches: Vec::new(),
       current_scissor: None,
+      current_layer: 0,
       screen_size: Vec2::new(width as f32, height as f32),
     }
   }
@@ -193,6 +197,26 @@ impl ImageRenderer {
     let old = self.current_scissor;
     self.current_scissor = rect;
     old
+  }
+
+  /// Sets the layer the next images go to and returns the previous one.
+  pub fn set_layer(&mut self, layer: u32) -> u32 {
+    std::mem::replace(&mut self.current_layer, layer)
+  }
+
+  /// The layer the next images go to.
+  pub fn layer(&self) -> u32 {
+    self.current_layer
+  }
+
+  /// The highest layer with images queued this frame.
+  pub fn top_layer(&self) -> Option<u32> {
+    self.batches.iter().map(|b| b.layer).max()
+  }
+
+  /// Whether `layer` has images queued this frame.
+  pub fn has_layer(&self, layer: u32) -> bool {
+    self.batches.iter().any(|b| b.layer == layer)
   }
 
   pub fn resize(&mut self, queue: &wgpu::Queue, width: u32, height: u32) {
@@ -249,6 +273,7 @@ impl ImageRenderer {
       start_index,
       count: 1,
       scissor: self.current_scissor,
+      layer: self.current_layer,
     });
   }
 
@@ -280,19 +305,34 @@ impl ImageRenderer {
     // clear() happens after render.
   }
 
+  /// Renders all queued images, layer by layer.
   pub fn render<'rpass>(
     &'rpass mut self,
     rpass: &mut wgpu::RenderPass<'rpass>,
   ) {
-    if self.batches.is_empty() {
-      return;
+    self.current_scissor = None;
+    if let Some(top) = self.top_layer() {
+      for layer in 0..=top {
+        self.render_layer(rpass, layer);
+      }
     }
+  }
 
-    rpass.set_pipeline(&self.pipeline);
-    rpass.set_bind_group(0, &self.globals_bind_group, &[]);
-    rpass.set_vertex_buffer(0, self.instance_buffer.slice(..));
-
-    for batch in &self.batches {
+  /// Renders the images queued on `layer`. Call [`clear`](Self::clear)
+  /// once all layers are drawn.
+  pub fn render_layer<'rpass>(
+    &'rpass self,
+    rpass: &mut wgpu::RenderPass<'rpass>,
+    layer: u32,
+  ) {
+    let mut bound = false;
+    for batch in self.batches.iter().filter(|b| b.layer == layer) {
+      if !bound {
+        rpass.set_pipeline(&self.pipeline);
+        rpass.set_bind_group(0, &self.globals_bind_group, &[]);
+        rpass.set_vertex_buffer(0, self.instance_buffer.slice(..));
+        bound = true;
+      }
       if let Some((x, y, w, h)) = batch.scissor {
         let fw = self.screen_size.x as u32;
         let fh = self.screen_size.y as u32;
@@ -316,12 +356,13 @@ impl ImageRenderer {
       rpass.set_bind_group(1, &batch.bind_group, &[]);
       rpass.draw(0..6, batch.start_index..(batch.start_index + batch.count));
     }
-    self.current_scissor = None;
   }
 
   pub fn clear(&mut self) {
     self.instances.clear();
     self.batches.clear();
+    self.current_scissor = None;
+    self.current_layer = 0;
   }
 
   // --- CAPTURE / REPLAY ---
@@ -366,6 +407,7 @@ impl ImageRenderer {
     for batch in &snapshot.batches {
       let mut b = batch.clone();
       b.start_index += start_instance; // Shift index to current buffer
+      b.layer = self.current_layer;
       self.batches.push(b);
     }
   }

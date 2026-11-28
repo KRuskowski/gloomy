@@ -34,6 +34,9 @@ pub struct Instance {
 #[derive(Debug, Clone)]
 struct Batch {
   scissor: Option<(u32, u32, u32, u32)>,
+  /// Drawing layer (see `GloomyRenderer`): higher layers cover lower
+  /// ones, text included.
+  layer: u32,
   range: std::ops::Range<u32>,
 }
 
@@ -46,6 +49,7 @@ pub struct PrimitiveRenderer {
   instances: Vec<Instance>,
   batches: Vec<Batch>,
   current_scissor: Option<(u32, u32, u32, u32)>,
+  current_layer: u32,
   screen_size: Vec2, // Logical
   width: u32,        // Physical
   height: u32,       // Physical
@@ -162,6 +166,7 @@ impl PrimitiveRenderer {
       instances: Vec::with_capacity(initial_capacity),
       batches: Vec::new(),
       current_scissor: None,
+      current_layer: 0,
       screen_size: Vec2::new(width as f32, height as f32),
       width,
       height,
@@ -204,13 +209,32 @@ impl PrimitiveRenderer {
     old
   }
 
+  /// Sets the layer the next shapes go to and returns the previous one.
+  /// Layers are drawn in ascending order, each one's shapes, images and
+  /// text before the next layer (see `GloomyRenderer`).
+  pub fn set_layer(&mut self, layer: u32) -> u32 {
+    std::mem::replace(&mut self.current_layer, layer)
+  }
+
+  /// The layer the next shapes go to.
+  pub fn layer(&self) -> u32 {
+    self.current_layer
+  }
+
+  /// The highest layer with shapes queued this frame.
+  pub fn top_layer(&self) -> Option<u32> {
+    self.batches.iter().map(|b| b.layer).max()
+  }
+
   fn push_instance(&mut self, instance: Instance) {
     let instance_idx = self.instances.len() as u32;
     self.instances.push(instance);
 
     // Manage batches
     if let Some(last) = self.batches.last_mut() {
-      if last.scissor == self.current_scissor && last.range.end == instance_idx
+      if last.scissor == self.current_scissor
+        && last.layer == self.current_layer
+        && last.range.end == instance_idx
       {
         // Extend current batch
         last.range.end += 1;
@@ -221,6 +245,7 @@ impl PrimitiveRenderer {
     // New batch
     self.batches.push(Batch {
       scissor: self.current_scissor,
+      layer: self.current_layer,
       range: instance_idx..(instance_idx + 1),
     });
   }
@@ -361,17 +386,51 @@ impl PrimitiveRenderer {
     );
   }
 
-  /// Renders all queued primitives.
+  /// Renders all queued primitives, layer by layer, and starts the next
+  /// frame. `GloomyRenderer` uses [`render_layer`](Self::render_layer)
+  /// instead, so text can go between the layers.
   pub fn render<'a>(&'a mut self, render_pass: &mut wgpu::RenderPass<'a>) {
-    if self.instances.is_empty() {
-      return;
+    let top = self.top_layer();
+    let batches = std::mem::take(&mut self.batches);
+    self.instances.clear();
+    self.current_scissor = None;
+    self.current_layer = 0;
+    if let Some(top) = top {
+      for layer in 0..=top {
+        self.draw_batches(render_pass, &batches, layer);
+      }
     }
+  }
 
-    render_pass.set_pipeline(&self.pipeline);
-    render_pass.set_bind_group(0, &self.bind_group, &[]);
-    render_pass.set_vertex_buffer(0, self.instance_buffer.slice(..));
+  /// Whether `layer` has shapes queued this frame.
+  pub fn has_layer(&self, layer: u32) -> bool {
+    self.batches.iter().any(|b| b.layer == layer)
+  }
 
-    for batch in &self.batches {
+  /// Renders the primitives queued on `layer`. Call
+  /// [`end_frame`](Self::end_frame) once all layers are drawn.
+  pub fn render_layer<'a>(
+    &'a self,
+    render_pass: &mut wgpu::RenderPass<'a>,
+    layer: u32,
+  ) {
+    self.draw_batches(render_pass, &self.batches, layer);
+  }
+
+  fn draw_batches<'a>(
+    &'a self,
+    render_pass: &mut wgpu::RenderPass<'a>,
+    batches: &[Batch],
+    layer: u32,
+  ) {
+    let mut bound = false;
+    for batch in batches.iter().filter(|b| b.layer == layer) {
+      if !bound {
+        render_pass.set_pipeline(&self.pipeline);
+        render_pass.set_bind_group(0, &self.bind_group, &[]);
+        render_pass.set_vertex_buffer(0, self.instance_buffer.slice(..));
+        bound = true;
+      }
       if let Some((x, y, w, h)) = batch.scissor {
         // Clamp to screen size (Physical)
         let fw = self.width;
@@ -393,10 +452,15 @@ impl PrimitiveRenderer {
       }
       render_pass.draw(0..6, batch.range.clone());
     }
+  }
 
+  /// Forgets this frame's shapes once they are drawn, so the next frame
+  /// starts empty.
+  pub fn end_frame(&mut self) {
+    self.instances.clear();
     self.batches.clear();
-    // Keep current_scissor or reset? Reset is safer per frame.
     self.current_scissor = None;
+    self.current_layer = 0;
   }
 
   // --- CAPTURE / REPLAY ---
@@ -443,10 +507,12 @@ impl PrimitiveRenderer {
       self.instances.push(i);
     }
 
+    // A replayed snapshot goes to the current layer.
     for batch in &snapshot.batches {
       let mut b = batch.clone();
       b.range.start += start_instance;
       b.range.end += start_instance;
+      b.layer = self.current_layer;
       self.batches.push(b);
     }
   }

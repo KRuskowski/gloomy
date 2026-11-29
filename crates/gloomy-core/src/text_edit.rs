@@ -873,7 +873,10 @@ mod tests {
   #[test]
   fn single_line_flattens_newlines_and_ignores_enter() {
     let mut e = TextEditor::single_line();
-    let mut cb = MemoryClipboard { text: Some("a\r\nb".into()) };
+    let mut cb = MemoryClipboard {
+      text: Some("a\r\nb".into()),
+      ..MemoryClipboard::default()
+    };
     e.paste(&mut cb);
     assert_eq!(e.text(), "a b");
     let r = e.handle_event(&key(Key::Enter, Modifiers::NONE), None, &mut cb);

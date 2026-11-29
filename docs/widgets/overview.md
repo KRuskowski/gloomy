@@ -22,7 +22,7 @@ Dialogs and toasts are built as an overlay layer from ordinary widgets; see [ove
 - **ListView**: Simple list of items.
 - **[VirtualList](virtual_list.md)**: Scrolling column of arbitrary widgets that only lays out and draws what is visible, with stick-to-bottom for chat transcripts.
 - **KpiCard**: Specialized card for analytics dashboards showing key performance indicators and trends.
-- **Image**: Display images from file paths.
+- **Image**: Display a picture: a file (its `path`), or a picture the program keeps in memory under a name (`images::insert(name, rgba)`, `images::insert_encoded(name, png_bytes)`; the widget's `path` is then that name). A name holds one picture: inserting under it again replaces the picture, `images::remove` frees it. The picture is stretched to the widget's size; `images::fit(images::size(name)?, max_w, max_h)` gives a size that keeps its shape.
 - **Icon**: Display vector icons (if supported/loaded).
 
 ## Input & Interaction

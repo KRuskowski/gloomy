@@ -59,6 +59,33 @@ pub type ModifiersChangedFn =
 /// text. Convert with `gloomy_core::input::InputEvent::from_winit_ime`.
 pub type ImeFn = Box<dyn FnMut(&mut GloomyWindow, winit::event::Ime)>;
 
+/// Files dragged over or dropped onto a window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileDrop {
+  /// A file is dragged over the window (one event per file).
+  Hovered(std::path::PathBuf),
+  /// The drag left the window, or was cancelled.
+  Cancelled,
+  /// A file was dropped (one event per file).
+  Dropped(std::path::PathBuf),
+}
+
+impl FileDrop {
+  /// The drag-and-drop part of a window event, if it is one.
+  pub fn of(event: &WindowEvent) -> Option<FileDrop> {
+    match event {
+      WindowEvent::HoveredFile(p) => Some(FileDrop::Hovered(p.clone())),
+      WindowEvent::HoveredFileCancelled => Some(FileDrop::Cancelled),
+      WindowEvent::DroppedFile(p) => Some(FileDrop::Dropped(p.clone())),
+      _ => None,
+    }
+  }
+}
+
+/// Callback for files dragged onto a window. Windows and X11 report
+/// them; winit 0.29 has no drag and drop on Wayland.
+pub type FileDropFn = Box<dyn FnMut(&mut GloomyWindow, FileDrop)>;
+
 /// Callback run on the event loop thread, once per window, after a
 /// [`Waker`] woke the loop.
 pub type WakeFn = Box<dyn FnMut(&mut GloomyWindow)>;
@@ -72,6 +99,7 @@ pub struct GloomyApp {
   scroll_fn: Option<ScrollFn>,
   modifiers_changed_fn: Option<ModifiersChangedFn>,
   ime_fn: Option<ImeFn>,
+  file_drop_fn: Option<FileDropFn>,
   wake_fn: Option<WakeFn>,
   width: u32,
   height: u32,
@@ -110,6 +138,7 @@ impl GloomyApp {
       scroll_fn: None,
       modifiers_changed_fn: None,
       ime_fn: None,
+      file_drop_fn: None,
       wake_fn: None,
       width: 800,
       height: 600,
@@ -304,6 +333,16 @@ impl GloomyApp {
     self
   }
 
+  /// Sets the callback for files dragged over and dropped onto the
+  /// window (Windows, X11; not on Wayland with winit 0.29).
+  pub fn on_file_drop<F>(mut self, f: F) -> Self
+  where
+    F: FnMut(&mut GloomyWindow, FileDrop) + 'static,
+  {
+    self.file_drop_fn = Some(Box::new(f));
+    self
+  }
+
   /// Runs the application event loop.
   ///
   /// A window draws a frame only when there is a reason: input, a
@@ -408,6 +447,14 @@ impl GloomyApp {
       if let Some(win) = state.windows.get_mut(&window_id) {
         win.scheduler.request_redraw();
       }
+    }
+    if let Some(drop) = FileDrop::of(&event) {
+      if let (Some(win), Some(cb)) =
+        (state.windows.get_mut(&window_id), self.file_drop_fn.as_mut())
+      {
+        cb(win, drop);
+      }
+      return;
     }
     match event {
       WindowEvent::CloseRequested => {
@@ -536,6 +583,24 @@ mod tests {
     let attrs = builder.window_attributes();
     assert_eq!(attrs.title, "chook");
     assert!(attrs.window_icon.is_some());
+  }
+
+  #[test]
+  fn drag_and_drop_events_are_told_apart() {
+    let path = std::path::PathBuf::from("/tmp/plot.png");
+    assert_eq!(
+      FileDrop::of(&WindowEvent::DroppedFile(path.clone())),
+      Some(FileDrop::Dropped(path.clone()))
+    );
+    assert_eq!(
+      FileDrop::of(&WindowEvent::HoveredFile(path.clone())),
+      Some(FileDrop::Hovered(path))
+    );
+    assert_eq!(
+      FileDrop::of(&WindowEvent::HoveredFileCancelled),
+      Some(FileDrop::Cancelled)
+    );
+    assert_eq!(FileDrop::of(&WindowEvent::Focused(true)), None);
   }
 
   #[test]

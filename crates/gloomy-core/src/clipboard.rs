@@ -4,6 +4,22 @@
 //! can use [`MemoryClipboard`]. With the `clipboard` cargo feature,
 //! [`SystemClipboard`] uses the operating system clipboard through the
 //! `arboard` crate (X11 and Wayland on Linux, plus Windows and macOS).
+//!
+//! Besides text, a clipboard can hold a picture (a screenshot, an image
+//! copied in a browser) or files (copied in a file manager): an
+//! application that takes those on paste asks with
+//! [`Clipboard::get_image`] and [`Clipboard::get_files`].
+
+use std::path::PathBuf;
+
+/// A picture on the clipboard, as RGBA pixels (4 bytes a pixel, rows top
+/// to bottom).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipboardImage {
+  pub width: usize,
+  pub height: usize,
+  pub rgba: Vec<u8>,
+}
 
 /// Something that can store and return text.
 pub trait Clipboard {
@@ -11,6 +27,14 @@ pub trait Clipboard {
   fn get_text(&mut self) -> Option<String>;
   /// Replaces the clipboard contents with `text`.
   fn set_text(&mut self, text: &str);
+  /// The picture on the clipboard, if it holds one.
+  fn get_image(&mut self) -> Option<ClipboardImage> {
+    None
+  }
+  /// The files on the clipboard (copied in a file manager), if any.
+  fn get_files(&mut self) -> Vec<PathBuf> {
+    Vec::new()
+  }
 }
 
 /// A clipboard that lives in memory only. Useful for tests, headless
@@ -19,6 +43,10 @@ pub trait Clipboard {
 pub struct MemoryClipboard {
   /// The stored text.
   pub text: Option<String>,
+  /// A picture, for tests of pasting images.
+  pub image: Option<ClipboardImage>,
+  /// Files, for tests of pasting files.
+  pub files: Vec<PathBuf>,
 }
 
 impl MemoryClipboard {
@@ -35,6 +63,14 @@ impl Clipboard for MemoryClipboard {
 
   fn set_text(&mut self, text: &str) {
     self.text = Some(text.to_string());
+  }
+
+  fn get_image(&mut self) -> Option<ClipboardImage> {
+    self.image.clone()
+  }
+
+  fn get_files(&mut self) -> Vec<PathBuf> {
+    self.files.clone()
   }
 }
 
@@ -107,6 +143,22 @@ impl Clipboard for SystemClipboard {
       None => self.fallback.set_text(text),
     }
   }
+
+  fn get_image(&mut self) -> Option<ClipboardImage> {
+    let img = self.inner.as_mut()?.get_image().ok()?;
+    Some(ClipboardImage {
+      width: img.width,
+      height: img.height,
+      rgba: img.bytes.into_owned(),
+    })
+  }
+
+  fn get_files(&mut self) -> Vec<PathBuf> {
+    match self.inner.as_mut() {
+      Some(c) => c.get().file_list().unwrap_or_default(),
+      None => Vec::new(),
+    }
+  }
 }
 
 #[cfg(test)]
@@ -122,5 +174,23 @@ mod tests {
     let mut n = NoClipboard;
     n.set_text("x");
     assert_eq!(n.get_text(), None);
+    assert_eq!(n.get_image(), None);
+    assert!(n.get_files().is_empty());
+  }
+
+  #[test]
+  fn memory_clipboard_holds_pictures_and_files() {
+    let mut c = MemoryClipboard {
+      image: Some(ClipboardImage {
+        width: 1,
+        height: 1,
+        rgba: vec![1, 2, 3, 255],
+      }),
+      files: vec![PathBuf::from("/tmp/a.png")],
+      ..MemoryClipboard::default()
+    };
+    assert_eq!(c.get_image().unwrap().rgba, [1, 2, 3, 255]);
+    assert_eq!(c.get_files(), [PathBuf::from("/tmp/a.png")]);
+    assert_eq!(c.get_text(), None);
   }
 }

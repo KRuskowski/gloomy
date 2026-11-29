@@ -2447,14 +2447,39 @@ pub fn render_widget(widget: &Widget, ctx: &mut RenderContext) {
       let center = pos + Vec2::new(bounds.width * 0.5, bounds.height * 0.5);
       let size = Vec2::new(bounds.width, bounds.height);
 
-      if !ctx.textures.contains_key(path) {
-        if let Ok(tex) = Texture::from_path(ctx.device, ctx.queue, path) {
-          ctx.textures.insert(path.clone(), tex);
+      // A picture from memory (see `images`): uploaded once per version.
+      let memory = format!("{path}\u{0}#");
+      if let Some((pixels, version)) = crate::images::get(path) {
+        let key = format!("{memory}{version}");
+        if !ctx.textures.contains_key(&key) {
+          ctx.textures.retain(|k, _| !k.starts_with(&memory));
+          let (w, h) = pixels.dimensions();
+          if let Ok(tex) = Texture::from_rgba(
+            ctx.device,
+            ctx.queue,
+            pixels.as_raw(),
+            w,
+            h,
+            Some(path),
+          ) {
+            ctx.textures.insert(key.clone(), tex);
+          }
         }
-      }
-
-      if let Some(tex) = ctx.textures.get(path) {
-        ctx.images.draw(ctx.device, tex, center, size, Vec4::ONE);
+        if let Some(tex) = ctx.textures.get(&key) {
+          ctx.images.draw(ctx.device, tex, center, size, Vec4::ONE);
+        }
+      } else if crate::images::version(path) > 0 {
+        // Removed from memory: let its texture go too.
+        ctx.textures.retain(|k, _| !k.starts_with(&memory));
+      } else {
+        if !ctx.textures.contains_key(path) {
+          if let Ok(tex) = Texture::from_path(ctx.device, ctx.queue, path) {
+            ctx.textures.insert(path.clone(), tex);
+          }
+        }
+        if let Some(tex) = ctx.textures.get(path) {
+          ctx.images.draw(ctx.device, tex, center, size, Vec4::ONE);
+        }
       }
     }
 

@@ -9,12 +9,12 @@ mod app;
 pub mod schedule;
 mod window;
 
-pub use app::{AppEvent, DrawContext, GloomyApp};
-pub use schedule::{FrameScheduler, Waker};
+pub use app::{AppEvent, DrawContext, FileDrop, GloomyApp};
 pub use gloomy_core::{
   compute_layout, hit_test, load_ui, parse_ui, render_ui, Align, Container,
   Direction, GloomyRenderer, Instance, InteractionState, Justify, Layout,
   PrimitiveRenderer, Rect, RenderContext, TextRenderer, Vec2, Vec4, Widget,
   WidgetBounds,
 };
+pub use schedule::{FrameScheduler, Waker};
 pub use window::GloomyWindow;

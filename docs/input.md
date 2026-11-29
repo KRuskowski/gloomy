@@ -53,3 +53,9 @@ Chords are written `modifier+...+key` with the modifiers `ctrl`, `shift`, `alt`,
 ## Clipboard
 
 Editing takes a `&mut dyn Clipboard`. `MemoryClipboard` stores text in memory (tests, headless use). `SystemClipboard` (cargo feature `clipboard` of `gloomy-core`, on by default in `gloomy-app`) uses the operating system clipboard through `arboard` on X11, Wayland (data-control protocol), Windows and macOS, and falls back to memory when no clipboard can be opened.
+
+Besides text, `get_image` returns a picture on the clipboard as RGBA pixels (`ClipboardImage`) and `get_files` the files copied in a file manager; both are empty for clipboards that cannot hold them. An application that takes pictures or files on paste asks for them when Ctrl+V reaches it and falls back to text otherwise. `MemoryClipboard`'s `image` and `files` fields stand in for them in tests.
+
+## Dropping files
+
+`GloomyApp::on_file_drop` gets a `FileDrop` for each file dragged over a window (`Hovered`), when the drag leaves (`Cancelled`) and for each file dropped (`Dropped`). Windows and X11 deliver them; winit 0.29 has no drag and drop on Wayland, so offer another way there (a file picker, paste).

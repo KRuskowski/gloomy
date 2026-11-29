@@ -1,7 +1,16 @@
 [package]
 name = "gloomy-core"
+description = "Widgets, layout, text, theming and wgpu rendering for the gloomy UI library"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [dependencies]
 wgpu.workspace = true

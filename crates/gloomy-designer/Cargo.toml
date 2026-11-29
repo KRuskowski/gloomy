@@ -1,12 +1,20 @@
 [package]
 name = "gloomy-designer"
-version = "0.1.0"
-edition = "2021"
-description = "Visual designer for Gloomy UI RON layouts"
+description = "Visual designer for gloomy RON layouts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [dependencies]
-gloomy-core = { path = "../gloomy-core" }
-gloomy-app = { path = "../gloomy-app" }
+gloomy-core = { path = "../gloomy-core", version = "0.1.0" }
+gloomy-app = { path = "../gloomy-app", version = "0.1.0" }
 log = "0.4"
 env_logger = "0.10"
 ron = "0.8"

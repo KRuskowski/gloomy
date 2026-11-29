@@ -1,8 +1,10 @@
 # Changelog
 
-All notable changes to Gloomy are listed here, newest first. Gloomy is in early development and has no releases yet, so everything is under "Unreleased". Entries marked **Breaking** need changes in programs that use Gloomy.
+All notable changes to Gloomy are listed here, newest first. Entries marked **Breaking** need changes in programs that use Gloomy.
 
-## Unreleased
+## 0.1.0 - 2026-11-29
+
+The first release on crates.io: `gloomy` (everything), and its parts `gloomy-core`, `gloomy-app`, `gloomy-driver` and the `gloomy-designer` tool.
 
 ### Added
 

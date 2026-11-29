@@ -1,10 +1,19 @@
 [package]
 name = "gloomy-driver"
-version = "0.1.0"
-edition = "2021"
+description = "Headless driver for gloomy UIs: render to images and simulate input in tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [dependencies]
-gloomy-core = { path = "../gloomy-core" }
+gloomy-core = { path = "../gloomy-core", version = "0.1.0" }
 glam = { version = "0.25" }
 anyhow = "1.0"
 log = "0.4"

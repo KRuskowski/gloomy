@@ -1,10 +1,19 @@
 [package]
 name = "gloomy-app"
+description = "Windows, event loop and on-demand redraws for gloomy apps (winit + wgpu)"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [dependencies]
-gloomy-core = { path = "../gloomy-core" }
+gloomy-core = { path = "../gloomy-core", version = "0.1.0" }
 wgpu.workspace = true
 winit.workspace = true
 pollster.workspace = true

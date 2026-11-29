@@ -9,8 +9,14 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-authors = ["Karl"]
+rust-version = "1.91"
+authors = ["Karl Ruskowski"]
 license = "MIT"
+repository = "https://github.com/KRuskowski/gloomy"
+homepage = "https://github.com/KRuskowski/gloomy"
+readme = "README.md"
+keywords = ["gui", "ui", "wgpu", "widgets", "immediate-mode"]
+categories = ["gui", "rendering"]
 
 [workspace.dependencies]
 anyhow = "1.0"
@@ -25,13 +31,23 @@ serde_json = "1.0"
 
 [package]
 name = "gloomy"
+description = "GPU-rendered (wgpu) UI library: RON layouts, rich text, Markdown, data grids, chat widgets, icons and animation"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+exclude = ["snapshots/", "tests/", "tools/", ".github/"]
 
 [dependencies]
-gloomy-core = { path = "crates/gloomy-core" }
-gloomy-app = { path = "crates/gloomy-app" }
-gloomy-driver = { path = "crates/gloomy-driver" }
+gloomy-core = { path = "crates/gloomy-core", version = "0.1.0" }
+gloomy-app = { path = "crates/gloomy-app", version = "0.1.0" }
+gloomy-driver = { path = "crates/gloomy-driver", version = "0.1.0" }
 
 [dev-dependencies]
 env_logger = "0.10"

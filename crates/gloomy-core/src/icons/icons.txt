@@ -13,6 +13,7 @@ bird
 book-open
 bot
 brain
+camera
 check
 check-check
 chevron-down
@@ -43,6 +44,7 @@ egg
 eraser
 external-link
 eye
+eye-off
 feather
 file
 file-diff
@@ -62,6 +64,7 @@ globe
 hand
 history
 hourglass
+image
 inbox
 infinity
 info
@@ -74,6 +77,7 @@ loader-circle
 lock
 lock-open
 map
+maximize-2
 menu
 message-circle
 message-square
@@ -84,6 +88,7 @@ notebook-pen
 octagon-alert
 panel-right
 panel-right-close
+paperclip
 pause
 pencil
 pencil-line

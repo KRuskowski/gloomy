@@ -2,7 +2,7 @@
 
 ![Every icon](../tests/snapshots/icons.png)
 
-Gloomy ships about 120 icons from [Lucide](https://lucide.dev) (ISC licence, `crates/gloomy-core/src/icons/LICENSE-Lucide.txt`) as an icon font. Icons are glyphs, so they take the colour of the text they are in, stay sharp at every size and scale factor, and need no textures. The font is 43 KB.
+Gloomy ships about 120 icons from [Lucide](https://lucide.dev) (ISC licence, `crates/gloomy-core/src/icons/LICENSE-Lucide.txt`) as an icon font. Icons are glyphs, so they take the colour of the text they are in, stay sharp at every size and scale factor, and need no textures. The font is 45 KB.
 
 ```rust
 use gloomy_core::icons::{icon_label, Icon};

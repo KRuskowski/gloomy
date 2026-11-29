@@ -29,6 +29,8 @@ pub enum Icon {
   Bot,
   /// Lucide `brain`.
   Brain,
+  /// Lucide `camera`.
+  Camera,
   /// Lucide `check`.
   Check,
   /// Lucide `check-check`.
@@ -89,6 +91,8 @@ pub enum Icon {
   ExternalLink,
   /// Lucide `eye`.
   Eye,
+  /// Lucide `eye-off`.
+  EyeOff,
   /// Lucide `feather`.
   Feather,
   /// Lucide `file`.
@@ -127,6 +131,8 @@ pub enum Icon {
   History,
   /// Lucide `hourglass`.
   Hourglass,
+  /// Lucide `image`.
+  Image,
   /// Lucide `inbox`.
   Inbox,
   /// Lucide `infinity`.
@@ -151,6 +157,8 @@ pub enum Icon {
   LockOpen,
   /// Lucide `map`.
   Map,
+  /// Lucide `maximize-2`.
+  Maximize2,
   /// Lucide `menu`.
   Menu,
   /// Lucide `message-circle`.
@@ -171,6 +179,8 @@ pub enum Icon {
   PanelRight,
   /// Lucide `panel-right-close`.
   PanelRightClose,
+  /// Lucide `paperclip`.
+  Paperclip,
   /// Lucide `pause`.
   Pause,
   /// Lucide `pencil`.
@@ -253,7 +263,7 @@ pub enum Icon {
 
 impl Icon {
   /// Every icon, in alphabetical order of its Lucide name.
-  pub const ALL: [Icon; 121] = [
+  pub const ALL: [Icon; 126] = [
     Icon::Activity,
     Icon::ArrowDownToLine,
     Icon::ArrowLeft,
@@ -265,6 +275,7 @@ impl Icon {
     Icon::BookOpen,
     Icon::Bot,
     Icon::Brain,
+    Icon::Camera,
     Icon::Check,
     Icon::CheckCheck,
     Icon::ChevronDown,
@@ -295,6 +306,7 @@ impl Icon {
     Icon::Eraser,
     Icon::ExternalLink,
     Icon::Eye,
+    Icon::EyeOff,
     Icon::Feather,
     Icon::File,
     Icon::FileDiff,
@@ -314,6 +326,7 @@ impl Icon {
     Icon::Hand,
     Icon::History,
     Icon::Hourglass,
+    Icon::Image,
     Icon::Inbox,
     Icon::Infinity,
     Icon::Info,
@@ -326,6 +339,7 @@ impl Icon {
     Icon::Lock,
     Icon::LockOpen,
     Icon::Map,
+    Icon::Maximize2,
     Icon::Menu,
     Icon::MessageCircle,
     Icon::MessageSquare,
@@ -336,6 +350,7 @@ impl Icon {
     Icon::OctagonAlert,
     Icon::PanelRight,
     Icon::PanelRightClose,
+    Icon::Paperclip,
     Icon::Pause,
     Icon::Pencil,
     Icon::PencilLine,
@@ -391,6 +406,7 @@ impl Icon {
       Icon::BookOpen => "book-open",
       Icon::Bot => "bot",
       Icon::Brain => "brain",
+      Icon::Camera => "camera",
       Icon::Check => "check",
       Icon::CheckCheck => "check-check",
       Icon::ChevronDown => "chevron-down",
@@ -421,6 +437,7 @@ impl Icon {
       Icon::Eraser => "eraser",
       Icon::ExternalLink => "external-link",
       Icon::Eye => "eye",
+      Icon::EyeOff => "eye-off",
       Icon::Feather => "feather",
       Icon::File => "file",
       Icon::FileDiff => "file-diff",
@@ -440,6 +457,7 @@ impl Icon {
       Icon::Hand => "hand",
       Icon::History => "history",
       Icon::Hourglass => "hourglass",
+      Icon::Image => "image",
       Icon::Inbox => "inbox",
       Icon::Infinity => "infinity",
       Icon::Info => "info",
@@ -452,6 +470,7 @@ impl Icon {
       Icon::Lock => "lock",
       Icon::LockOpen => "lock-open",
       Icon::Map => "map",
+      Icon::Maximize2 => "maximize-2",
       Icon::Menu => "menu",
       Icon::MessageCircle => "message-circle",
       Icon::MessageSquare => "message-square",
@@ -462,6 +481,7 @@ impl Icon {
       Icon::OctagonAlert => "octagon-alert",
       Icon::PanelRight => "panel-right",
       Icon::PanelRightClose => "panel-right-close",
+      Icon::Paperclip => "paperclip",
       Icon::Pause => "pause",
       Icon::Pencil => "pencil",
       Icon::PencilLine => "pencil-line",
@@ -519,6 +539,7 @@ impl Icon {
       Icon::BookOpen => '\u{e05f}',
       Icon::Bot => '\u{e1bb}',
       Icon::Brain => '\u{e3c6}',
+      Icon::Camera => '\u{e064}',
       Icon::Check => '\u{e06c}',
       Icon::CheckCheck => '\u{e38e}',
       Icon::ChevronDown => '\u{e06d}',
@@ -549,6 +570,7 @@ impl Icon {
       Icon::Eraser => '\u{e28f}',
       Icon::ExternalLink => '\u{e0b9}',
       Icon::Eye => '\u{e0ba}',
+      Icon::EyeOff => '\u{e0bb}',
       Icon::Feather => '\u{e0be}',
       Icon::File => '\u{e0c0}',
       Icon::FileDiff => '\u{e317}',
@@ -568,6 +590,7 @@ impl Icon {
       Icon::Hand => '\u{e1d7}',
       Icon::History => '\u{e1f5}',
       Icon::Hourglass => '\u{e296}',
+      Icon::Image => '\u{e0f6}',
       Icon::Inbox => '\u{e0f7}',
       Icon::Infinity => '\u{e1e7}',
       Icon::Info => '\u{e0f9}',
@@ -580,6 +603,7 @@ impl Icon {
       Icon::Lock => '\u{e10b}',
       Icon::LockOpen => '\u{e10c}',
       Icon::Map => '\u{e110}',
+      Icon::Maximize2 => '\u{e113}',
       Icon::Menu => '\u{e115}',
       Icon::MessageCircle => '\u{e116}',
       Icon::MessageSquare => '\u{e117}',
@@ -590,6 +614,7 @@ impl Icon {
       Icon::OctagonAlert => '\u{e127}',
       Icon::PanelRight => '\u{e431}',
       Icon::PanelRightClose => '\u{e432}',
+      Icon::Paperclip => '\u{e12d}',
       Icon::Pause => '\u{e12e}',
       Icon::Pencil => '\u{e1f9}',
       Icon::PencilLine => '\u{e4f0}',

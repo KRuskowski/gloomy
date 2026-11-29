@@ -8,6 +8,7 @@ All notable changes to Gloomy are listed here, newest first. Entries marked **Br
 
 - Pictures that a program has in memory can be shown, not only picture files: a thumbnail it made, an image that arrived over the network, a screenshot pasted from the clipboard. The program hands the picture to Gloomy under a name (`images::insert`, or `images::insert_encoded` for PNG or JPEG bytes) and an image widget shows it by that name. A picture can be replaced under the same name, and removed again when it is no longer needed. See docs/widgets/overview.md.
 - Paste can bring pictures and files: the clipboard now also answers whether it holds a picture (for example a screenshot, or an image copied in a web browser) and which files were copied in a file manager (`Clipboard::get_image`, `Clipboard::get_files`).
+- Five more icons: a paperclip, a camera, a picture, a crossed-out eye and a "show larger" arrow (`Icon::Paperclip`, `Camera`, `Image`, `EyeOff`, `Maximize2`).
 - Files dragged onto a window are reported to the program: while they are over the window, when the drag leaves, and when they are dropped (`GloomyApp::on_file_drop`). This works on Windows and X11; on Wayland the window system library Gloomy uses does not support dragging files yet.
 
 ### Changed

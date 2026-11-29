@@ -2,7 +2,7 @@
 
 All notable changes to Gloomy are listed here, newest first. Entries marked **Breaking** need changes in programs that use Gloomy.
 
-## Unreleased
+## 0.2.0 - 2026-11-29
 
 ### Added
 

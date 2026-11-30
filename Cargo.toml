@@ -7,7 +7,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 rust-version = "1.91"
 authors = ["Karl Ruskowski"]
@@ -45,9 +45,9 @@ categories.workspace = true
 exclude = ["snapshots/", "tests/", "tools/", ".github/"]
 
 [dependencies]
-gloomy-core = { path = "crates/gloomy-core", version = "0.3.0" }
-gloomy-app = { path = "crates/gloomy-app", version = "0.3.0" }
-gloomy-driver = { path = "crates/gloomy-driver", version = "0.3.0" }
+gloomy-core = { path = "crates/gloomy-core", version = "0.3.1" }
+gloomy-app = { path = "crates/gloomy-app", version = "0.3.1" }
+gloomy-driver = { path = "crates/gloomy-driver", version = "0.3.1" }
 
 [dev-dependencies]
 env_logger = "0.10"

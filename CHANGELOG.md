@@ -2,6 +2,20 @@
 
 All notable changes to Gloomy are listed here, newest first. Entries marked **Breaking** need changes in programs that use Gloomy.
 
+## 0.3.1 - 2026-11-30
+
+### Added
+
+- Loading signs that really turn: a small ring whose arc runs round and grows and shrinks as it goes, smooth and sharp at every size. It can stand on its own (`Widget::spinner`) or sit inside any text, a button, a message or a notification, wherever an icon could go (`spinner::GLYPH`). Until now the only loading sign was a picture of a ring with a gap, which never moved. See docs/widgets/spinner.md.
+- A window draws extra frames only while a spinner is actually on screen, about 60 a second, and goes back to sleep as soon as none is shown, also when it is scrolled out of view. Spinners move at the same speed however fast the computer draws, and tests and screenshots can fix the moment they show.
+- People who prefer less motion (`GLOOMY_REDUCED_MOTION=1`) see a still ring with three dots in it instead, and no extra frames are drawn.
+- A program can make spinners faster or slower, thicker or thinner, give them a faint full ring to run on, or draw fewer frames a second for them (`SpinnerStyle`).
+- Arcs (part of a ring, with rounded ends) can be drawn as shapes (`PrimitiveRenderer::draw_arc`).
+
+### Changed
+
+- The icon font has one more character, an empty one that the spinner uses; the icons look the same as before.
+
 ## 0.3.0 - 2026-11-30
 
 ### Added

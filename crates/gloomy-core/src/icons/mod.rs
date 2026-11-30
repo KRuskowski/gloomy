@@ -70,7 +70,16 @@ impl std::fmt::Display for Icon {
 /// A label that shows `icon` in a square of `size` pixels, drawn in
 /// `color`.
 pub fn icon_label(icon: Icon, size: f32, color: Color) -> Widget {
-  let mut w = Widget::label(icon.text());
+  icon_label_text(icon.text(), size, color)
+}
+
+/// A label of `text` in the icon font, `size` pixels square.
+pub(crate) fn icon_label_text(
+  text: String,
+  size: f32,
+  color: Color,
+) -> Widget {
+  let mut w = Widget::label(text);
   if let Widget::Label { size: s, color: c, width, height, font, .. } = &mut w
   {
     *s = size;
@@ -94,6 +103,13 @@ pub fn width(icon: Icon, size: f32) -> f32 {
 /// that show such a text draw the icon optically centred in their box
 /// instead of on the text baseline.
 pub fn lone_icon(text: &str) -> Option<(Icon, Option<Color>)> {
+  let (c, color) = lone_char(text)?;
+  Icon::from_glyph(c).map(|i| (i, color))
+}
+
+/// The one character `text` consists of (surrounding whitespace aside),
+/// with the color rich text markup gives it.
+pub(crate) fn lone_char(text: &str) -> Option<(char, Option<Color>)> {
   use crate::rich_text::{RichText, TextStyle};
   let (plain, color) = if RichText::has_markup(text) {
     let rich = RichText::parse(text, TextStyle::default());
@@ -110,7 +126,7 @@ pub fn lone_icon(text: &str) -> Option<(Icon, Option<Color>)> {
   if chars.next().is_some() {
     return None;
   }
-  Icon::from_glyph(c).map(|i| (i, color))
+  Some((c, color))
 }
 
 /// The box of `icon`'s ink in em units: left, top, right and bottom,

@@ -131,6 +131,14 @@ impl GloomyDriver {
     )
   }
 
+  /// The renderer, once `init_renderer()` or `with_rendering()` made
+  /// one: to set its animation clock
+  /// (`set_animation_time`, where spinners are) or reduced motion, and
+  /// to read how many spinners the last image drew.
+  pub fn renderer_mut(&mut self) -> Option<&mut gloomy_core::GloomyRenderer> {
+    self.headless.as_mut().map(|h| h.renderer_mut())
+  }
+
   /// Renders the widget tree and saves as a PNG.
   pub fn save_screenshot(
     &mut self,

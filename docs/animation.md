@@ -55,9 +55,11 @@ An id that is not read between two ticks is forgotten once it has arrived, so a 
 
 A loop that is not read stops asking for frames, so only what is on screen costs anything.
 
+Loading spinners need none of this: they are a [widget](widgets/spinner.md) that turns on the renderer's clock. Set it to the animator's with `win.renderer.set_animation_time(anim.now())` so they share the clock of everything else.
+
 ## Reduced motion
 
-With `GLOOMY_REDUCED_MOTION=1` in the environment (anything but empty, `0` or `off`), or after `set_reduced_motion(true)`, every tween and spring jumps to its target at once, loops stand still (`wave`, `pulse` and `steps` return 0) and nothing asks for frames. `ToastQueue::animate` starts off in the same case. Applications can offer their own switch and call `set_reduced_motion`.
+With `GLOOMY_REDUCED_MOTION=1` in the environment (anything but empty, `0` or `off`), or after `set_reduced_motion(true)`, every tween and spring jumps to its target at once, loops stand still (`wave`, `pulse` and `steps` return 0) and nothing asks for frames. Spinners follow the renderer's own switch (`GloomyRenderer::set_reduced_motion`, which reads the same variable), and then show three dots instead of turning. `ToastQueue::animate` starts off in the same case. Applications can offer their own switch and call `set_reduced_motion`.
 
 ## Snapshots and tests
 

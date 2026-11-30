@@ -1256,6 +1256,15 @@ impl Widget {
     }
   }
 
+  /// A loading spinner on its own: a ring that turns, `size` pixels
+  /// square, in `color`, centred in its box (a label holding
+  /// [`spinner::GLYPH`](crate::spinner::GLYPH)). To show one inside
+  /// text or a button, put the glyph into the text instead. See
+  /// [`crate::spinner`].
+  pub fn spinner(size: f32, color: Color) -> Self {
+    crate::spinner::label(size, color)
+  }
+
   /// Returns the bounds of the widget.
   pub fn bounds(&self) -> WidgetBounds {
     match self {

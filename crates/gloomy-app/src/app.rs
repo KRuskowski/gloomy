@@ -514,6 +514,10 @@ impl GloomyApp {
             .insert(window_id, now)
             .map(|t| now.duration_since(t).as_secs_f32())
             .unwrap_or(0.0);
+          // Spinners turn on the window's clock unless the draw
+          // callback sets another (an `Animator`'s).
+          let clock = now.duration_since(win.started).as_secs_f64();
+          win.renderer.set_animation_time(clock);
           if let Some(draw_fn) = self.draw_fn.as_mut() {
             let ctx = DrawContext {
               device: &state.device,
@@ -527,6 +531,10 @@ impl GloomyApp {
           if let Err(e) = win.render(&state.device, &state.queue) {
             log::error!("Render error: {:?}", e);
           }
+          // A spinner on screen turns: draw again in a moment.
+          let spinning = win.renderer.spinning();
+          let fps = win.renderer.spinner_style().fps;
+          win.scheduler.spinner_drawn(now, spinning, fps);
         }
       }
 

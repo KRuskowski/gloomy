@@ -17,6 +17,8 @@ pub struct GloomyWindow {
   cursor_icon: CursorIcon,
   ime_area: Option<(gloomy_core::Vec2, gloomy_core::Vec2)>,
   ime_allowed: Option<bool>,
+  /// When the window opened: the start of its animation clock.
+  pub(crate) started: Instant,
 }
 
 impl GloomyWindow {
@@ -67,6 +69,7 @@ impl GloomyWindow {
       cursor_icon: CursorIcon::Default,
       ime_area: None,
       ime_allowed: None,
+      started: Instant::now(),
     })
   }
 

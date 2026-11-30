@@ -497,6 +497,29 @@ fn draw_lone_icon(
   );
 }
 
+/// Draws a spinner alone at `em` pixels centred on `center`: its glyph,
+/// where an icon's ink would be centred (the renderer draws the ring
+/// there, see [`crate::spinner`]).
+fn draw_lone_spinner(
+  ctx: &mut RenderContext,
+  center: Vec2,
+  em: f32,
+  color: (f32, f32, f32, f32),
+) {
+  let pos =
+    crate::icons::centred_origin(crate::icons::Icon::LoaderCircle, em, center);
+  ctx.text.draw(
+    ctx.device,
+    ctx.queue,
+    &crate::spinner::text(),
+    pos,
+    em,
+    Vec4::from(color),
+    HorizontalAlign::Left,
+    Some(crate::icons::FONT_NAME),
+  );
+}
+
 /// Maps TextAlign to glyph_brush HorizontalAlign.
 fn map_text_align(align: TextAlign) -> HorizontalAlign {
   match align {
@@ -845,9 +868,13 @@ pub fn render_widget(widget: &Widget, ctx: &mut RenderContext) {
       // renderer that clip text incorrectly.
       let old_scissor: Option<Option<(u32, u32, u32, u32)>> = None;
 
-      if let Some((icon, markup_color)) = crate::icons::lone_icon(text) {
-        // An icon on its own: its ink in the middle of the label's box
-        // (horizontally by the alignment), not on a text baseline.
+      let lone_icon = crate::icons::lone_icon(text).map(|(i, c)| (Some(i), c));
+      let lone =
+        lone_icon.or_else(|| crate::spinner::lone(text).map(|c| (None, c)));
+      if let Some((icon, markup_color)) = lone {
+        // An icon or a spinner on its own: its ink in the middle of the
+        // label's box (horizontally by the alignment), not on a text
+        // baseline.
         let face = crate::fonts::FontFace::from_name(font.as_deref());
         let em = crate::icons::em_in(face, *size);
         let w = if *width > 0.0 { *width } else { em };
@@ -858,7 +885,11 @@ pub fn render_widget(widget: &Widget, ctx: &mut RenderContext) {
           TextAlign::Right => w - em.min(w) * 0.5,
         };
         let center = ctx.offset + Vec2::new(*x + cx, *y + h * 0.5);
-        draw_lone_icon(ctx, icon, center, em, markup_color.unwrap_or(*color));
+        let color = markup_color.unwrap_or(*color);
+        match icon {
+          Some(icon) => draw_lone_icon(ctx, icon, center, em, color),
+          None => draw_lone_spinner(ctx, center, em, color),
+        }
         return;
       }
       let mut text_pos = ctx.offset + Vec2::new(*x, *y);
@@ -1051,6 +1082,14 @@ pub fn render_widget(widget: &Widget, ctx: &mut RenderContext) {
         let em = crate::icons::em_in(face, text_size);
         let color = markup_color.unwrap_or(style.text_color);
         draw_lone_icon(ctx, icon, pos + size * 0.5, em, color);
+        return;
+      }
+      if let Some(markup_color) = crate::spinner::lone(text) {
+        // A spinner-only button: the ring in its middle.
+        let face = crate::fonts::FontFace::from_name(font.as_deref());
+        let em = crate::icons::em_in(face, text_size);
+        let color = markup_color.unwrap_or(style.text_color);
+        draw_lone_spinner(ctx, pos + size * 0.5, em, color);
         return;
       }
       let text_pos =

@@ -19,6 +19,15 @@ and writes, next to that list:
 - list.rs, the `Icon` enum with one variant per icon (`send-horizontal`
   becomes `Icon::SendHorizontal`) and its code point.
 
+The font also gets one glyph that is not from Lucide: an empty square
+at U+F8F0 (`spinner::GLYPH` in gloomy-core), as wide as an icon. Text
+measures and lays it out like an icon, and the renderer draws a turning
+ring in its place.
+
+To add only that glyph to an existing lucide.ttf:
+
+  tools/icons/subset.py --spinner-only
+
 Needs Python 3 and fontTools (`pip install fonttools`).
 """
 
@@ -28,6 +37,7 @@ import sys
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
+from fontTools.ttLib.tables._g_l_y_f import Glyph
 
 HERE = pathlib.Path(__file__).resolve().parent
 OUT = HERE.parent.parent / "crates" / "gloomy-core" / "src" / "icons"
@@ -36,6 +46,10 @@ OUT = HERE.parent.parent / "crates" / "gloomy-core" / "src" / "icons"
 # baseline, so the icons move down by 140 to centre on them.
 SHIFT = 140
 LICENSE_NOTE = "Lucide (https://lucide.dev), ISC licence: LICENSE-Lucide.txt"
+# The spinner's place holder: gloomy-core's `spinner::GLYPH`. Lucide
+# numbers its icons from U+E000 upwards; this is far above them.
+SPINNER_CODEPOINT = 0xF8F0
+SPINNER_NAME = "uniF8F0"
 
 def camel(name):
   return "".join(part[:1].upper() + part[1:] for part in name.split("-"))
@@ -67,6 +81,17 @@ def shift_glyphs(font):
   os2.sTypoLineGap = 0
   os2.usWinAscent = 1000 - SHIFT
   os2.usWinDescent = SHIFT
+
+def add_spinner_glyph(font):
+  """Adds the spinner's empty glyph, one em wide, at SPINNER_CODEPOINT."""
+  if SPINNER_CODEPOINT in font.getBestCmap():
+    return
+  # Adding to glyf also appends the name to the font's glyph order.
+  font["glyf"][SPINNER_NAME] = Glyph()
+  font["hmtx"][SPINNER_NAME] = (font["head"].unitsPerEm, 0)
+  for table in font["cmap"].tables:
+    if table.isUnicode():
+      table.cmap[SPINNER_CODEPOINT] = SPINNER_NAME
 
 def write_list(names, codepoints):
   lines = [
@@ -118,6 +143,12 @@ def write_list(names, codepoints):
 def main():
   if len(sys.argv) != 2:
     sys.exit(__doc__)
+  if sys.argv[1] == "--spinner-only":
+    font = TTFont(OUT / "lucide.ttf")
+    add_spinner_glyph(font)
+    font.save(OUT / "lucide.ttf")
+    print("lucide.ttf has the spinner glyph")
+    return
   pkg = pathlib.Path(sys.argv[1])
   codepoints = json.loads((pkg / "font" / "codepoints.json").read_text())
   names = read_names()
@@ -135,6 +166,7 @@ def main():
   sub.populate(unicodes=[codepoints[n] for n in names])
   sub.subset(font)
   shift_glyphs(font)
+  add_spinner_glyph(font)
   font.save(OUT / "lucide.ttf")
   write_list(names, codepoints)
   size = (OUT / "lucide.ttf").stat().st_size

@@ -23,6 +23,7 @@ let button_text = format!("{}  Merge", Icon::GitMerge);
 - In other text, an icon is drawn through the font fallback: the icon font sits right after the text faces in the font table and first in the fallback chain, so its private use characters are found in any text. There it is scaled to the size of the letters and centred on the capitals.
 - `TabBarItem::with_icon(icon)` puts an icon before a tab's title.
 - The font is registered as `icons` (`icons::FONT_NAME`): a widget's `font` field can name it.
+- A loading sign that turns is not an icon but a [spinner](widgets/spinner.md): `spinner::GLYPH` goes into text the same way, and the renderer draws a turning ring in its place. Use it rather than `Icon::LoaderCircle`, which is a still picture of one.
 
 ## Adding icons
 

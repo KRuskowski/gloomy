@@ -5,6 +5,7 @@
 - **Input.** Any window event other than a redraw (key presses, IME text, mouse moves and clicks, wheel, resize, focus changes) draws one frame after the callbacks ran.
 - **Animation.** The draw callback calls `win.request_redraw()` when something is still moving and needs the next frame, for example while `gloomy_core::tick` reports eased scrolling.
 - **Timers.** `win.redraw_at(instant)` and `win.redraw_after(duration)` ask for a frame at a later time: the next caret blink, the moment a toast expires, when a tooltip should appear. Of several requests the earliest wins; requests further out survive frames drawn in between.
+- **Spinners.** A frame that drew a loading [spinner](widgets/spinner.md) asks for the next one a sixtieth of a second later, until no spinner is on screen. `GloomyApp` sets the renderer's animation clock (`renderer.set_animation_time`) to the seconds since the window opened before each frame; the draw callback can set its own.
 - **Wakeups from other threads.** `GloomyApp::waker()` returns a `Waker` that any thread can call; the loop wakes, runs the `on_wake` callback for each window and redraws.
 
 The draw callback receives `ctx.now` (the frame time) and `ctx.dt` (seconds since the window's previous frame). Because frames only come when needed, `dt` can be long after a quiet period; clamp it before feeding animations.

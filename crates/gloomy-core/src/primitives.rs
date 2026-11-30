@@ -1,7 +1,7 @@
 //! SDF-based primitive rendering with instanced drawing.
 //!
-//! Renders rectangles, circles, and lines using signed distance fields
-//! for crisp edges at any resolution.
+//! Renders rectangles, circles, lines and arcs using signed distance
+//! fields for crisp edges at any resolution.
 
 use glam::{Vec2, Vec4};
 
@@ -21,7 +21,7 @@ pub struct Instance {
   pub color_end: Vec4,
   /// Corner radii: [TopRight, BottomRight, TopLeft, BottomLeft]
   pub radii: [f32; 4],
-  /// Primitive type: 0=Rect, 1=Circle, 2=Line
+  /// Primitive type: 0=Rect, 1=Circle, 2=Line, 3=Arc
   pub prim_type: u32,
   /// Stroke width
   pub stroke_width: f32,
@@ -369,6 +369,39 @@ impl PrimitiveRenderer {
       color_end: color,
       radii: [thickness * 0.5, 0.0, 0.0, 0.0],
       prim_type: 2,
+      stroke_width: 0.0,
+      softness: 0.0,
+      _pad: 0,
+    });
+  }
+
+  /// Draws an arc of a ring with round ends, anti-aliased.
+  ///
+  /// # Arguments
+  /// * `center` - Centre of the ring
+  /// * `radius` - Radius of the middle of the ring's line
+  /// * `thickness` - Thickness of the line
+  /// * `start` - Where the arc starts, in radians clockwise from 12
+  ///   o'clock
+  /// * `sweep` - How far it runs clockwise, in radians (0 to a turn)
+  /// * `color` - RGBA color
+  pub fn draw_arc(
+    &mut self,
+    center: Vec2,
+    radius: f32,
+    thickness: f32,
+    start: f32,
+    sweep: f32,
+    color: Vec4,
+  ) {
+    let sweep = sweep.clamp(0.0, std::f32::consts::TAU);
+    self.push_instance(Instance {
+      pos_a: center,
+      pos_b: Vec2::ZERO,
+      color,
+      color_end: color,
+      radii: [radius, thickness * 0.5, start, sweep],
+      prim_type: 3,
       stroke_width: 0.0,
       softness: 0.0,
       _pad: 0,

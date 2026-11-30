@@ -100,6 +100,21 @@ pub struct TextRenderer {
   generation: u64,
   /// Color bitmap glyphs (emoji), created when first needed.
   color: Option<crate::color_glyphs::ColorGlyphs>,
+  /// Where `prepare` found spinner glyphs, for the renderer to draw
+  /// their rings (see [`crate::spinner`]).
+  spinners: Vec<SpinnerMark>,
+}
+
+/// A spinner glyph laid out in a queued text: where its pen is on the
+/// baseline and its em, in logical pixels, its color, and the layer
+/// and clip rectangle of its text.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SpinnerMark {
+  pub pen: Vec2,
+  pub em: f32,
+  pub color: Vec4,
+  pub layer: u32,
+  pub scissor: Option<(u32, u32, u32, u32)>,
 }
 
 /// One piece of a queued text in a single font: byte range, brush font
@@ -229,6 +244,7 @@ impl TextRenderer {
       scale_factor: 1.0,
       glyph_cache: HashMap::new(),
       used_clips: std::collections::HashSet::new(),
+      spinners: Vec::new(),
       own_fonts: 0,
       generation,
       color: None,
@@ -272,6 +288,7 @@ impl TextRenderer {
       scale_factor: 1.0,
       glyph_cache: HashMap::new(),
       used_clips: std::collections::HashSet::new(),
+      spinners: Vec::new(),
       own_fonts,
       generation,
       color: None,
@@ -842,6 +859,12 @@ impl TextRenderer {
     if let Some(c) = self.color.as_mut() {
       c.begin_frame();
     }
+    self.spinners.clear();
+    for (i, (item, layer)) in pending.iter().enumerate() {
+      if item.0.contains(crate::spinner::GLYPH) {
+        self.find_spinners(item, *layer, &runs[i]);
+      }
+    }
     // Batches of one layer and clip rectangle, with the color glyphs
     // each one draws.
     let mut spans = Vec::new();
@@ -944,6 +967,59 @@ impl TextRenderer {
     self.clip_brushes.retain(|key, _| key.1.is_none() || used.contains(key));
     self.current_scissor = None;
     self.current_layer = 0;
+  }
+
+  /// Lays out a queued text the way the glyph brush will and notes
+  /// where its spinner glyphs are (see [`SpinnerMark`]).
+  fn find_spinners(
+    &mut self,
+    item: &PendingText,
+    layer: u32,
+    prepared: &Prepared,
+  ) {
+    use wgpu_text::glyph_brush::ab_glyph::PxScale;
+    use wgpu_text::glyph_brush::{GlyphPositioner, SectionGeometry};
+    let (text, pos, size, color, scissor, align, _, bounds_w) = item;
+    let scale = self.scale_factor;
+    let texts: Vec<SectionText> = prepared
+      .runs
+      .iter()
+      .map(|(r, id, k)| SectionText {
+        text: &text[r.clone()],
+        scale: PxScale::from(size * scale * k),
+        font_id: *id,
+      })
+      .collect();
+    let geometry = SectionGeometry {
+      screen_position: (pos.x * scale, (pos.y - prepared.lift) * scale),
+      bounds: (bounds_w.map_or(f32::INFINITY, |w| w * scale), f32::INFINITY),
+    };
+    let glyphs = wgpu_text::glyph_brush::Layout::default()
+      .h_align(*align)
+      .calculate_glyphs(&self.font_instances, &geometry, &texts);
+    for g in glyphs {
+      let Some((range, _, _)) = prepared.runs.get(g.section_index) else {
+        continue;
+      };
+      let at = range.start + g.byte_index;
+      if !text.get(at..).is_some_and(|t| t.starts_with(crate::spinner::GLYPH))
+      {
+        continue;
+      }
+      let p = g.glyph.position;
+      self.spinners.push(SpinnerMark {
+        pen: Vec2::new(p.x, p.y) / scale,
+        em: g.glyph.scale.y / scale,
+        color: *color,
+        layer,
+        scissor: *scissor,
+      });
+    }
+  }
+
+  /// The spinner glyphs found by the last `prepare`, taken out.
+  pub(crate) fn take_spinners(&mut self) -> Vec<SpinnerMark> {
+    std::mem::take(&mut self.spinners)
   }
 
   /// Lays out a queued text the way the glyph brush will and queues the

@@ -36,6 +36,13 @@ pub struct GloomyRenderer {
   layers_used: u32,
   /// The layers of the tree being drawn.
   group: LayerGroup,
+  /// Seconds on the animation clock, for spinners.
+  animation_time: f64,
+  /// Spinners stand still.
+  reduced_motion: bool,
+  spinner_style: crate::spinner::SpinnerStyle,
+  /// Spinners the last frame drew.
+  spinners_drawn: usize,
 }
 
 /// The two layers of a widget tree: the tree itself, and its floating
@@ -109,7 +116,114 @@ impl GloomyRenderer {
       clear_color: wgpu::Color { r: 0.1, g: 0.1, b: 0.12, a: 1.0 },
       layers_used: 0,
       group: LayerGroup::at(0),
+      animation_time: 0.0,
+      reduced_motion: crate::animation::reduced_motion_from_env(),
+      spinner_style: Default::default(),
+      spinners_drawn: 0,
     }
+  }
+
+  /// Sets the animation clock, in seconds: where spinners are in their
+  /// turn (see [`crate::spinner`]). `gloomy-app` sets it to the seconds
+  /// since the window opened before each frame; an application with an
+  /// [`Animator`](crate::animation::Animator) can set it to
+  /// `animator.now()` in its draw callback instead. Starts at 0, so a
+  /// headless renderer draws the same picture every run.
+  pub fn set_animation_time(&mut self, secs: f64) {
+    self.animation_time = secs;
+  }
+
+  /// Seconds on the animation clock.
+  pub fn animation_time(&self) -> f64 {
+    self.animation_time
+  }
+
+  /// Makes spinners stand still (three dots in a ring) or turn again.
+  /// Starts as the environment says (`GLOOMY_REDUCED_MOTION`, see
+  /// [`crate::animation::reduced_motion_from_env`]).
+  pub fn set_reduced_motion(&mut self, reduced: bool) {
+    self.reduced_motion = reduced;
+  }
+
+  /// Whether spinners stand still.
+  pub fn reduced_motion(&self) -> bool {
+    self.reduced_motion
+  }
+
+  /// Sets how spinners look: speed, thickness, track.
+  pub fn set_spinner_style(&mut self, style: crate::spinner::SpinnerStyle) {
+    self.spinner_style = style;
+  }
+
+  /// How spinners look.
+  pub fn spinner_style(&self) -> crate::spinner::SpinnerStyle {
+    self.spinner_style
+  }
+
+  /// How many spinners the last frame drew on screen. Spinners outside
+  /// the window or their clip rectangle (scrolled away) do not count.
+  pub fn spinners_drawn(&self) -> usize {
+    self.spinners_drawn
+  }
+
+  /// Whether the last frame drew a spinner that turns, so the window
+  /// should draw again in a moment (`spinner_style().fps` times a
+  /// second). False when no spinner is on screen, and with reduced
+  /// motion.
+  pub fn spinning(&self) -> bool {
+    self.spinners_drawn > 0 && !self.reduced_motion
+  }
+
+  /// Draws the rings of the spinner glyphs the text layout found, on
+  /// the layers and in the clip rectangles of their texts. Returns how
+  /// many were on screen.
+  fn draw_spinners(&mut self) -> usize {
+    let marks = self.text.take_spinners();
+    if marks.is_empty() {
+      return 0;
+    }
+    let s = self.scale_factor;
+    let screen = (0.0, 0.0, self.width as f32, self.height as f32);
+    let (old_layer, old_scissor) =
+      (self.primitives.layer(), self.primitives.set_scissor(None));
+    let old_opacity = self.primitives.set_opacity(1.0);
+    let mut drawn = 0;
+    for m in marks {
+      let centre = crate::spinner::centre(m.pen, m.em);
+      let r = crate::spinner::radius(m.em) + 1.0;
+      // The spinner's box in physical pixels against the window and
+      // its text's clip rectangle.
+      let (x0, y0, x1, y1) = (
+        (centre.x - r) * s,
+        (centre.y - r) * s,
+        (centre.x + r) * s,
+        (centre.y + r) * s,
+      );
+      let clip = m.scissor.map_or(screen, |(x, y, w, h)| {
+        (x as f32, y as f32, (x + w) as f32, (y + h) as f32)
+      });
+      let visible =
+        |c: (f32, f32, f32, f32)| x1 > c.0 && y1 > c.1 && x0 < c.2 && y0 < c.3;
+      if m.color.w <= 0.0 || !visible(screen) || !visible(clip) {
+        continue;
+      }
+      self.primitives.set_layer(m.layer);
+      self.primitives.set_scissor(m.scissor);
+      crate::spinner::paint(
+        &mut self.primitives,
+        centre,
+        m.em,
+        m.color,
+        self.animation_time,
+        self.reduced_motion,
+        &self.spinner_style,
+      );
+      drawn += 1;
+    }
+    self.primitives.set_layer(old_layer);
+    self.primitives.set_scissor(old_scissor);
+    self.primitives.set_opacity(old_opacity);
+    drawn
   }
 
   /// Starts the layers of the next widget tree of this frame, above
@@ -277,6 +391,12 @@ impl GloomyRenderer {
     // Text is laid out here rather than in `prepare`, as it always was,
     // so text queued between the two calls is still drawn.
     self.text.prepare(device, queue);
+    // The rings of the spinners in that text, with the other shapes of
+    // their layers.
+    self.spinners_drawn = self.draw_spinners();
+    if self.spinners_drawn > 0 {
+      self.primitives.prepare(device, queue);
+    }
 
     // Clear.
     {

@@ -1,5 +1,6 @@
 // Gloomy SDF Primitives Shader
-// Renders rectangles, circles, and lines using signed distance fields.
+// Renders rectangles, circles, lines and arcs using signed distance
+// fields.
 
 struct VertexInput {
     @builtin(vertex_index) vertex_index: u32,
@@ -63,6 +64,10 @@ fn vs_main(in: VertexInput) -> VertexOutput {
         // Padding for AA, stroke and softness
         let padding = stroke + soft + 2.0; 
         size = vec2<f32>((r + padding) * 2.0, (r + padding) * 2.0);
+    } else if (in.prim_type == 3u) {
+        // Arc: radius of the line's middle, half its thickness, AA.
+        let r = in.radii.x + in.radii.y + 2.0;
+        size = vec2<f32>(r * 2.0, r * 2.0);
     } else if (in.prim_type == 2u) {
         // Line logic (unchanged mostly, ignore soft for now)
         let delta = in.pos_b - in.pos_a;
@@ -154,6 +159,25 @@ fn sd_circle(p: vec2<f32>, r: f32) -> f32 {
     return length(p) - r;
 }
 
+// An arc of a ring with round ends: centre line radius `ra`, half
+// thickness `rb`, starting at angle `start` and running `sweep` radians
+// clockwise; angles from 12 o'clock, y growing down.
+fn sd_arc(p: vec2<f32>, start: f32, sweep: f32, ra: f32, rb: f32) -> f32 {
+    let mid = start + sweep * 0.5;
+    let half = sweep * 0.5;
+    // The arc's middle direction and the one across it.
+    let d = vec2<f32>(sin(mid), -cos(mid));
+    let n = vec2<f32>(cos(mid), sin(mid));
+    // In the arc's frame: y along its middle, x across, folded.
+    let q = vec2<f32>(abs(dot(p, n)), dot(p, d));
+    let sc = vec2<f32>(sin(half), cos(half));
+    if (sc.y * q.x > sc.x * q.y) {
+        // Past an end: the distance to the end's round cap.
+        return length(q - sc * ra) - rb;
+    }
+    return abs(length(q) - ra) - rb;
+}
+
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
@@ -177,6 +201,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     } else if (prim_type == 2u) {
         // Line
         dist = sd_rounded_box_varying(in.uv, in.dim, vec4<f32>(in.dim.y)); 
+    } else if (prim_type == 3u) {
+        dist = sd_arc(in.uv, in.radii.z, in.radii.w, in.radii.x, in.radii.y);
     }
     
     var alpha = 0.0;

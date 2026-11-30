@@ -1,7 +1,7 @@
 //! Gloomy Core - GPU rendering primitives for the gloomy UI library.
 //!
 //! This crate provides the foundational rendering components:
-//! - SDF-based primitive rendering (rectangles, circles, lines)
+//! - SDF-based primitive rendering (rectangles, circles, lines, arcs)
 //! - TTF text rendering
 //! - Container-based layout system
 //! - RON-based declarative UI definitions
@@ -36,6 +36,7 @@ pub mod primitives;
 pub mod rect;
 pub mod renderer;
 pub mod rich_text;
+pub mod spinner;
 pub mod style;
 pub mod style_context;
 pub mod svg_loader;

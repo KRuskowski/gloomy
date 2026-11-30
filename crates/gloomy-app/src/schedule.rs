@@ -11,7 +11,11 @@
 //!   animating ([`request_redraw`](FrameScheduler::request_redraw)),
 //! - a timer is due: a blinking caret, a toast that expires, eased
 //!   scrolling that continues ([`redraw_at`](FrameScheduler::redraw_at)),
-//! - another thread woke the loop through a [`Waker`].
+//! - another thread woke the loop through a [`Waker`],
+//! - the last frame drew a spinner that turns
+//!   ([`spinner_drawn`](FrameScheduler::spinner_drawn)): the next frame
+//!   follows a sixtieth of a second later (the spinner style's `fps`),
+//!   until no spinner is shown.
 //!
 //! When the loop is about to sleep it asks [`poll`](FrameScheduler::poll)
 //! whether to draw now and when to wake up next. With no reason to draw,
@@ -67,6 +71,18 @@ impl FrameScheduler {
   /// Asks for a frame `delay` after `now`.
   pub fn redraw_after(&mut self, now: Instant, delay: Duration) {
     self.redraw_at(now + delay);
+  }
+
+  /// Called after a frame that started at `now` was drawn: when it drew
+  /// a spinner that turns (`spinning`, see `GloomyRenderer::spinning`),
+  /// asks for the next frame `fps` times a second
+  /// ([`spinner::FPS`](gloomy_core::spinner::FPS) by default). A frame
+  /// without one asks for nothing, so the window goes back to sleep.
+  pub fn spinner_drawn(&mut self, now: Instant, spinning: bool, fps: f32) {
+    if spinning {
+      let fps = fps.clamp(1.0, 240.0);
+      self.redraw_after(now, Duration::from_secs_f32(1.0 / fps));
+    }
   }
 
   /// Whether a frame is wanted now or later.
@@ -167,6 +183,8 @@ mod tests {
     Caret,
     /// An animation that wants frames for `n` more frames.
     Animate(u32),
+    /// A spinner on screen until this long after the start.
+    Spinner(Duration),
   }
 
   /// Runs an event loop the way winit does (sleep until an event or the
@@ -211,6 +229,9 @@ mod tests {
               *n -= 1;
               s.request_redraw();
             }
+          }
+          Draw::Spinner(until) => {
+            s.spinner_drawn(now, now - t0 < until, 60.0);
           }
         }
         now += frame_time;
@@ -287,6 +308,38 @@ mod tests {
     let frames = simulate(Duration::from_secs(10), &[], Draw::Animate(30));
     assert_eq!(frames.len(), 31);
     assert!(frames[30] < Duration::from_secs(1));
+  }
+
+  #[test]
+  fn a_spinner_draws_sixty_frames_a_second_only_while_shown() {
+    let shown = Duration::from_secs(2);
+    let frames = simulate(Duration::from_secs(60), &[], Draw::Spinner(shown));
+    // About 60 frames a second for the two seconds, then none for 58.
+    assert!(frames.len() >= 110 && frames.len() <= 125, "{}", frames.len());
+    let last = *frames.last().unwrap();
+    assert!(last <= shown + Duration::from_millis(20), "last at {last:?}");
+    // Paced by the timer, not back to back.
+    let close = frames
+      .windows(2)
+      .filter(|w| w[1] - w[0] < Duration::from_millis(16))
+      .count();
+    assert_eq!(close, 0, "frames: {frames:?}");
+  }
+
+  #[test]
+  fn a_frame_without_a_spinner_asks_for_nothing() {
+    let t0 = Instant::now();
+    let mut s = FrameScheduler::new();
+    assert!(s.poll(t0).redraw);
+    s.begin_frame(t0);
+    s.spinner_drawn(t0, false, 60.0);
+    assert!(s.is_idle());
+    s.spinner_drawn(t0, true, 60.0);
+    let next = s.deadline().expect("a timer for the next frame");
+    let gap = next - t0;
+    assert!(
+      gap > Duration::from_millis(15) && gap < Duration::from_millis(18)
+    );
   }
 
   #[test]

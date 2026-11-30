@@ -26,6 +26,12 @@ const THRESHOLD: u8 = 24;
 /// runs; a layout change moves far more pixels than this.
 const MAX_DIFF_RATIO: f64 = 0.004;
 
+/// One renderer at a time (see animation_icons.rs).
+fn gpu() -> std::sync::MutexGuard<'static, ()> {
+  static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+  LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn column(children: Vec<Widget>, bg: gloomy_core::widget::Color) -> Widget {
   let mut root = Widget::container();
   if let Widget::Container { children: c, layout, padding, style, .. } =
@@ -96,6 +102,7 @@ fn check_image(name: &str, actual: &image::RgbaImage) {
 
 #[test]
 fn text_area_snapshot() {
+  let _gpu = gpu();
   let theme = Theme::psychotropic();
   let root = column(
     vec![
@@ -278,6 +285,7 @@ fn main() {
 
 #[test]
 fn markdown_snapshot() {
+  let _gpu = gpu();
   let theme = Theme::psychotropic();
   let mut md = Widget::markdown(SAMPLE_MD);
   if let Widget::Markdown { style, highlighter, id, .. } = &mut md {
@@ -505,6 +513,7 @@ fn smooth_scrolling_eases_once_ticking() {
 
 #[test]
 fn transcript_snapshot() {
+  let _gpu = gpu();
   let mut d = list_driver(40);
   // Scroll up a little so the "jump to latest" pill shows.
   let b = d.absolute_bounds("log").unwrap();
@@ -570,6 +579,7 @@ fn tab_bar_clicks_select_and_report_close() {
 
 #[test]
 fn tab_bar_toast_and_modal_snapshot() {
+  let _gpu = gpu();
   use gloomy_core::overlay::{
     message_dialog, modal_layer, ModalStyle, ToastKind, ToastQueue,
   };
@@ -690,6 +700,7 @@ fn markdown_drag_select_and_copy() {
 
 #[test]
 fn markdown_selection_snapshot() {
+  let _gpu = gpu();
   let mut d = selectable_markdown(
     "Select **across** paragraphs, list items and code:\n\n- one\n- two\n\n\
      ```\nlet copied = true;\n```",

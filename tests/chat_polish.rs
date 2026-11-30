@@ -15,6 +15,12 @@ use gloomy_core::{Vec2, Widget};
 use gloomy_driver::GloomyDriver;
 use std::time::{Duration, Instant};
 
+/// One renderer at a time (see animation_icons.rs).
+fn gpu() -> std::sync::MutexGuard<'static, ()> {
+  static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+  LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn column(children: Vec<Widget>) -> Widget {
   let theme = Theme::psychotropic();
   let mut root = Widget::container();
@@ -180,6 +186,7 @@ fn user_bubbles_hug_their_text_and_sit_on_the_right() {
 
 #[test]
 fn bubbles_snapshot() {
+  let _gpu = gpu();
   let mut d = GloomyDriver::new(
     transcript(&[
       ("Short question?", true),
@@ -260,6 +267,7 @@ fn double_click_in_a_message_selects_a_word() {
 
 #[test]
 fn selection_across_messages_snapshot() {
+  let _gpu = gpu();
   let mut d = three_messages();
   d.drag(after(&d, "m0", "First "), after(&d, "m2", "Thi"));
   check_snapshot(&mut d, "transcript_selection");
@@ -558,6 +566,7 @@ fn context_menu_in_a_text_field() {
 
 #[test]
 fn tooltip_and_menu_snapshot() {
+  let _gpu = gpu();
   use gloomy_core::overlay::{stack, ContextMenu, Tooltips};
   use gloomy_core::text_area::context_menu_at;
   let theme = Theme::psychotropic();
@@ -604,6 +613,7 @@ fn tooltip_and_menu_snapshot() {
 
 #[test]
 fn caret_is_hidden_in_the_off_phase_of_a_blink() {
+  let _gpu = gpu();
   let mut d = GloomyDriver::new(column(vec![composer()]), 400.0, 160.0);
   d.type_text("composer", "abc");
   if let Err(e) = d.init_renderer(true) {

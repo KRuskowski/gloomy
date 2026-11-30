@@ -19,6 +19,12 @@ const RED: gloomy_core::widget::Color = (1.0, 0.0, 0.0, 1.0);
 /// Fill of the "jump to latest" pill: a green nothing else uses.
 const PILL: gloomy_core::widget::Color = (0.05, 0.85, 0.05, 1.0);
 
+/// One renderer at a time (see animation_icons.rs).
+fn gpu() -> std::sync::MutexGuard<'static, ()> {
+  static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+  LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn column(children: Vec<Widget>, padding: f32) -> Widget {
   let mut root = Widget::container();
   if let Widget::Container { children: c, layout, padding: p, style, .. } =
@@ -145,6 +151,7 @@ fn toast_rect(layer: &Widget) -> (f32, f32, f32, f32) {
 
 #[test]
 fn toast_covers_dialog_text() {
+  let _gpu = gpu();
   let (w, h) = (480.0, 320.0);
   let size = Vec2::new(w, h);
   let Some(mut d) = driver(column(vec![], 0.0), w, h) else { return };
@@ -169,6 +176,7 @@ fn toast_covers_dialog_text() {
 
 #[test]
 fn pill_covers_list_text() {
+  let _gpu = gpu();
   let Some(mut d) =
     driver(column(vec![red_list("log", 80, true)], 0.0), 600.0, 400.0)
   else {
@@ -186,6 +194,7 @@ fn pill_covers_list_text() {
 
 #[test]
 fn list_without_stick_to_bottom_has_no_pill() {
+  let _gpu = gpu();
   // A diff in a dialog: shown from the top, never following its end.
   let (w, h) = (600.0, 400.0);
   let size = Vec2::new(w, h);
@@ -204,6 +213,7 @@ fn list_without_stick_to_bottom_has_no_pill() {
 
 #[test]
 fn dialog_covers_pill_of_list_behind_it() {
+  let _gpu = gpu();
   let (w, h) = (600.0, 400.0);
   let size = Vec2::new(w, h);
   let root = column(vec![red_list("log", 80, true)], 24.0);
@@ -228,6 +238,7 @@ fn dialog_covers_pill_of_list_behind_it() {
 
 #[test]
 fn frames_start_empty() {
+  let _gpu = gpu();
   // Shapes of one frame must not be drawn (or uploaded) again in the
   // next.
   let Some(mut d) = driver(column(vec![red_line(18.0)], 10.0), 200.0, 100.0)
@@ -255,6 +266,7 @@ fn frames_start_empty() {
 
 #[test]
 fn images_and_dropdowns_show_in_dialogs() {
+  let _gpu = gpu();
   let (w, h) = (480.0, 320.0);
   let size = Vec2::new(w, h);
   let Some(mut d) = driver(column(vec![], 0.0), w, h) else { return };

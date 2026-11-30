@@ -43,6 +43,7 @@ pub mod tab_bar;
 pub mod text;
 pub mod text_area;
 pub mod text_edit;
+pub mod text_highlight;
 pub mod text_layout;
 pub mod texture;
 pub mod theme;
@@ -86,6 +87,9 @@ pub use text::TextRenderer;
 pub use text_area::{
   handle_input_event, handle_pointer_event, scroll_at, PointerEvent,
   SubmitMode, TextAreaStyle, TextEvent,
+};
+pub use text_highlight::{
+  LineHighlighter, MarkdownHighlighter, MarkdownSyntaxColors, TextHighlighter,
 };
 pub use theme::{srgb_hex, ColorPalette, PsychotropicPalette, Theme};
 pub use ui::{hit_test, load_ui, parse_ui, render_ui, RenderContext};

@@ -10,6 +10,15 @@
 //! Input reaches the focused field through [`handle_input_event`]
 //! (keyboard and IME), [`handle_pointer_event`] (click, double-click,
 //! drag) and [`scroll_at`] (mouse wheel).
+//!
+//! For editing files a text area can show line numbers in a gutter,
+//! highlight the line with the caret, draw indent guides, keep long
+//! lines unwrapped (they scroll sideways), use another font such as the
+//! bundled Fira Code ([`fonts::FIRA_CODE`]) and colour its text with a
+//! [`crate::text_highlight::TextHighlighter`]. Layout and highlighting
+//! are kept between frames per widget id and redone only when the text
+//! or the settings change; highlighting then only from the first changed
+//! line on.
 
 use crate::clipboard::Clipboard;
 use crate::fonts::{self, FontFace};
@@ -18,11 +27,16 @@ use crate::interaction::InteractionState;
 use crate::paint::{self, RunPaint};
 use crate::style::{BoxStyle, TextInputStyle};
 use crate::text_edit::{line_range, word_range, EditLayout, TextEditor};
-use crate::text_layout::{layout_plain, Run, TextLayout};
+use crate::text_highlight::{HighlightCache, StyledRange, TextHighlighter};
+use crate::text_layout::{layout_plain, layout_runs, ParagraphStyle};
+use crate::text_layout::{Run, TextLayout};
 use crate::ui::RenderContext;
 use crate::widget::{Color, Widget};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 
 /// Space kept free on the right of a text area for its scrollbar, so the
 /// text does not re-wrap when the scrollbar appears.
@@ -83,6 +97,25 @@ pub struct TextAreaStyle {
   /// Line height as a multiple of the font size.
   #[serde(default = "default_line_height")]
   pub line_height: f32,
+  /// Background of the line with the caret while the field has focus
+  /// (transparent: none). [`TextAreaStyle::editor`] sets one.
+  #[serde(default = "transparent")]
+  pub current_line_color: Color,
+  /// Line numbers in the gutter (`line_numbers`).
+  #[serde(default = "default_gutter_color")]
+  pub gutter_color: Color,
+  /// The number of the line with the caret.
+  #[serde(default = "default_gutter_current_color")]
+  pub gutter_current_color: Color,
+  /// Gutter background (transparent: the field's own).
+  #[serde(default = "transparent")]
+  pub gutter_background: Color,
+  /// Indent guides (`indent_guides`).
+  #[serde(default = "default_indent_guide_color")]
+  pub indent_guide_color: Color,
+  /// Columns per indent level, for indent guides.
+  #[serde(default = "default_indent_width")]
+  pub indent_width: usize,
 }
 
 fn default_idle_box() -> BoxStyle {
@@ -116,6 +149,21 @@ fn default_padding() -> f32 {
 fn default_line_height() -> f32 {
   1.4
 }
+fn transparent() -> Color {
+  (0.0, 0.0, 0.0, 0.0)
+}
+fn default_gutter_color() -> Color {
+  (0.35, 0.35, 0.4, 1.0)
+}
+fn default_gutter_current_color() -> Color {
+  (0.75, 0.75, 0.8, 1.0)
+}
+fn default_indent_guide_color() -> Color {
+  (0.3, 0.3, 0.35, 0.35)
+}
+fn default_indent_width() -> usize {
+  4
+}
 
 impl Default for TextAreaStyle {
   fn default() -> Self {
@@ -129,6 +177,12 @@ impl Default for TextAreaStyle {
       scrollbar_color: default_scrollbar_color(),
       padding: default_padding(),
       line_height: default_line_height(),
+      current_line_color: transparent(),
+      gutter_color: default_gutter_color(),
+      gutter_current_color: default_gutter_current_color(),
+      gutter_background: transparent(),
+      indent_guide_color: default_indent_guide_color(),
+      indent_width: default_indent_width(),
     }
   }
 }
@@ -149,7 +203,22 @@ impl TextAreaStyle {
       cursor_color: c.primary,
       selection_color: crate::theme::mix(c.active, c.primary, 0.22),
       scrollbar_color: c.border,
+      gutter_color: c.text_disabled,
+      gutter_current_color: c.text_secondary,
+      indent_guide_color: crate::theme::with_alpha(c.border, 0.7),
       ..Default::default()
+    }
+  }
+
+  /// [`from_theme`](Self::from_theme) for editing files: the line with
+  /// the caret gets a faint background and the gutter a slightly darker
+  /// one.
+  pub fn editor(theme: &crate::theme::Theme) -> Self {
+    let c = &theme.colors;
+    Self {
+      current_line_color: crate::theme::with_alpha(c.hover, 0.7),
+      gutter_background: crate::theme::mix(c.surface, c.background, 0.5),
+      ..Self::from_theme(theme)
     }
   }
 }
@@ -212,6 +281,7 @@ pub enum PointerEvent {
 
 /// Settings of the text field being edited, copied out of the widget.
 struct FieldInfo {
+  id: String,
   multiline: bool,
   font_size: f32,
   face: FontFace,
@@ -222,45 +292,100 @@ struct FieldInfo {
   clear_on_submit: bool,
   width: f32,
   height: f32,
+  /// Long lines wrap (text areas); otherwise they scroll sideways.
+  wrap: bool,
+  line_numbers: bool,
+  indent_guides: bool,
+  /// Width of the line number gutter, 0 without one.
+  gutter: f32,
+  highlighter: TextHighlighter,
 }
 
 fn field_info(w: &Widget) -> Option<FieldInfo> {
   match w {
     Widget::TextArea {
+      id,
+      value,
       font_size,
       monospace,
+      font,
       style,
       read_only,
       submit,
       clear_on_submit,
+      wrap,
+      line_numbers,
+      indent_guides,
+      highlighter,
       bounds,
       ..
-    } => Some(FieldInfo {
-      multiline: true,
-      font_size: effective_size(*font_size),
-      face: if *monospace { FontFace::Mono } else { FontFace::Sans },
-      line_height: style.line_height,
-      padding: style.padding,
-      read_only: *read_only,
-      submit: *submit,
-      clear_on_submit: *clear_on_submit,
-      width: bounds.width,
-      height: bounds.height,
-    }),
-    Widget::TextInput { font_size, style, bounds, .. } => Some(FieldInfo {
-      multiline: false,
-      font_size: effective_size(*font_size),
-      face: FontFace::from_name(style.font.as_deref()),
-      line_height: 1.2,
-      padding: INPUT_PADDING,
-      read_only: false,
-      submit: SubmitMode::Enter,
-      clear_on_submit: false,
-      width: bounds.width,
-      height: bounds.height,
-    }),
+    } => {
+      let face = area_face(font.as_deref(), *monospace);
+      let size = effective_size(*font_size);
+      let gutter =
+        if *line_numbers { gutter_width(value, face, size) } else { 0.0 };
+      Some(FieldInfo {
+        id: id.clone(),
+        multiline: true,
+        font_size: size,
+        face,
+        line_height: style.line_height,
+        padding: style.padding,
+        read_only: *read_only,
+        submit: *submit,
+        clear_on_submit: *clear_on_submit,
+        width: bounds.width,
+        height: bounds.height,
+        wrap: *wrap,
+        line_numbers: *line_numbers,
+        indent_guides: *indent_guides,
+        gutter,
+        highlighter: highlighter.clone(),
+      })
+    }
+    Widget::TextInput { id, font_size, style, bounds, .. } => {
+      Some(FieldInfo {
+        id: id.clone(),
+        multiline: false,
+        font_size: effective_size(*font_size),
+        face: FontFace::from_name(style.font.as_deref()),
+        line_height: 1.2,
+        padding: INPUT_PADDING,
+        read_only: false,
+        submit: SubmitMode::Enter,
+        clear_on_submit: false,
+        width: bounds.width,
+        height: bounds.height,
+        wrap: false,
+        line_numbers: false,
+        indent_guides: false,
+        gutter: 0.0,
+        highlighter: TextHighlighter::none(),
+      })
+    }
     _ => None,
   }
+}
+
+/// The face of a text area: its `font` by name, else the monospace
+/// family (`fonts::set_mono_family`) or Liberation Sans.
+fn area_face(font: Option<&str>, monospace: bool) -> FontFace {
+  match font {
+    Some(name) => FontFace::from_name(Some(name)),
+    None if monospace => FontFace::from_flags(true, false, false),
+    None => FontFace::Sans,
+  }
+}
+
+/// Space between the line numbers and the text.
+const GUTTER_GAP: f32 = 12.0;
+
+/// Width of the line number gutter for `text`: room for the largest
+/// number (at least two digits) and a gap.
+fn gutter_width(text: &str, face: FontFace, size: f32) -> f32 {
+  let lines = text.bytes().filter(|&b| b == b'\n').count() + 1;
+  let digits = lines.to_string().len().max(2);
+  fonts::measure(face, size, "0") * digits as f32 + GUTTER_GAP
 }
 
 const INPUT_PADDING: f32 = 8.0;
@@ -274,9 +399,11 @@ fn effective_size(size: f32) -> f32 {
 }
 
 impl FieldInfo {
+  /// Width the text has, between the gutter and the scrollbar.
   fn inner_width(&self) -> f32 {
     if self.multiline {
-      (self.width - self.padding * 2.0 - SCROLLBAR_GUTTER).max(1.0)
+      (self.width - self.padding * 2.0 - SCROLLBAR_GUTTER - self.gutter)
+        .max(1.0)
     } else {
       (self.width - self.padding * 2.0).max(1.0)
     }
@@ -286,14 +413,308 @@ impl FieldInfo {
     (self.height - self.padding * 2.0).max(1.0)
   }
 
-  fn layout(&self, text: &str) -> TextLayout {
-    let wrap = if self.multiline { self.inner_width() } else { 0.0 };
-    layout_plain(text, self.face, self.font_size, wrap, self.line_height)
+  /// Width text wraps at, 0 for none.
+  fn wrap_width(&self) -> f32 {
+    if self.multiline && self.wrap {
+      self.inner_width()
+    } else {
+      0.0
+    }
+  }
+
+  /// Left edge of the text, relative to the field, before scrolling.
+  fn text_left(&self) -> f32 {
+    self.padding + self.gutter
+  }
+
+  /// `text` laid out and coloured, cached per field.
+  fn prepare(&self, text: &str) -> Rc<Prepared> {
+    prepare(self, text)
   }
 
   fn line_box(&self) -> f32 {
     layout_plain("", self.face, self.font_size, 0.0, self.line_height).height
   }
+
+  /// How far the text can scroll: right, down.
+  fn max_scroll(&self, layout: &TextLayout) -> Vec2 {
+    if self.multiline {
+      let x = if self.wrap {
+        0.0
+      } else {
+        (layout.width + 2.0 - self.inner_width()).max(0.0)
+      };
+      Vec2::new(x, (layout.height - self.inner_height()).max(0.0))
+    } else {
+      Vec2::new((layout.width - self.inner_width() + 2.0).max(0.0), 0.0)
+    }
+  }
+
+  /// Window position of the text's layout origin for a field at `pos`
+  /// scrolled by `scroll` (clamped here).
+  fn origin(&self, pos: Vec2, scroll: Vec2, layout: &TextLayout) -> Vec2 {
+    let max = self.max_scroll(layout);
+    let s = scroll.clamp(Vec2::ZERO, max);
+    if self.multiline {
+      pos + Vec2::new(self.text_left() - s.x, self.padding - s.y)
+    } else {
+      let top = (self.height - layout.height) * 0.5;
+      pos + Vec2::new(self.padding - s.x, top)
+    }
+  }
+}
+
+// ── Layout and highlight cache ───────────────────────────────────────
+
+/// What a text is laid out with; a change means laying it out again.
+#[derive(Clone, PartialEq)]
+struct PrepKey {
+  face: FontFace,
+  size: f32,
+  wrap: f32,
+  line_height: f32,
+  /// Fonts added to the table can change how text measures.
+  generation: u64,
+  highlighter: TextHighlighter,
+}
+
+/// A text laid out for drawing and editing, with its colours.
+pub(crate) struct Prepared {
+  text: String,
+  key: PrepKey,
+  layout: TextLayout,
+  /// Byte ranges of the text and the face each is set in, in order,
+  /// covering the text (bold and italic highlights get their faces).
+  faces: Vec<(usize, usize, FontFace)>,
+  /// Highlight colours over the whole text, in order, not overlapping.
+  colors: Vec<StyledRange>,
+}
+
+impl Prepared {
+  /// The runs the layout was made from.
+  fn runs<'a>(&self, text: &'a str) -> Vec<Run<'a>> {
+    self
+      .faces
+      .iter()
+      .map(|&(s, e, face)| Run::new(&text[s..e], face, self.key.size))
+      .collect()
+  }
+}
+
+struct CacheEntry {
+  prepared: Rc<Prepared>,
+  highlight: HighlightCache,
+  lines: LineCache,
+  used: u64,
+}
+
+/// A hard line's text (with its newline) and the faces in it, relative
+/// to the line.
+type LineKey = (String, Vec<(usize, usize, FontFace)>);
+
+/// Layouts of single hard lines from the last build, so an edit lays
+/// out only the lines it changed.
+#[derive(Default)]
+struct LineCache {
+  /// Face, size, wrap width, line height and font generation the
+  /// layouts were made with.
+  params: Option<(FontFace, f32, f32, f32, u64)>,
+  layouts: HashMap<LineKey, Rc<TextLayout>>,
+}
+
+#[derive(Default)]
+struct Cache {
+  entries: HashMap<String, CacheEntry>,
+  clock: u64,
+}
+
+/// Fields remembered at most; the least recently used is dropped.
+const CACHE_FIELDS: usize = 64;
+
+thread_local! {
+  static CACHE: RefCell<Cache> = RefCell::new(Cache::default());
+}
+
+#[cfg(test)]
+thread_local! {
+  /// Hard lines laid out (not taken from the line cache), for tests.
+  static LAID_OUT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn prepare(info: &FieldInfo, text: &str) -> Rc<Prepared> {
+  let key = PrepKey {
+    face: info.face,
+    size: info.font_size,
+    wrap: info.wrap_width(),
+    line_height: info.line_height,
+    generation: fonts::generation(),
+    highlighter: info.highlighter.clone(),
+  };
+  CACHE.with(|cache| {
+    let mut cache = cache.borrow_mut();
+    cache.clock += 1;
+    let now = cache.clock;
+    if let Some(e) = cache.entries.get_mut(&info.id) {
+      e.used = now;
+      if e.prepared.key == key && e.prepared.text == text {
+        return e.prepared.clone();
+      }
+    }
+    if !cache.entries.contains_key(&info.id)
+      && cache.entries.len() >= CACHE_FIELDS
+    {
+      let oldest = cache
+        .entries
+        .iter()
+        .min_by_key(|(_, e)| e.used)
+        .map(|(k, _)| k.clone());
+      if let Some(k) = oldest {
+        cache.entries.remove(&k);
+      }
+    }
+    let (mut highlight, mut lines) = cache
+      .entries
+      .remove(&info.id)
+      .map(|e| (e.highlight, e.lines))
+      .unwrap_or_default();
+    let prepared = Rc::new(build(info, text, key, &mut highlight, &mut lines));
+    cache.entries.insert(
+      info.id.clone(),
+      CacheEntry { prepared: prepared.clone(), highlight, lines, used: now },
+    );
+    prepared
+  })
+}
+
+/// Highlights (incrementally) and lays out `text`, reusing the layout
+/// of every hard line that did not change.
+fn build(
+  info: &FieldInfo,
+  text: &str,
+  key: PrepKey,
+  highlight: &mut HighlightCache,
+  line_cache: &mut LineCache,
+) -> Prepared {
+  highlight.update(&key.highlighter, text);
+  let colors =
+    if key.highlighter.is_some() { highlight.flatten() } else { Vec::new() };
+  // Faces by byte range: bold and italic highlights need their faces for
+  // measuring. Ranges never cross a newline, so each hard line has runs
+  // of its own and can be laid out on its own.
+  let mut faces: Vec<(usize, usize, FontFace)> = Vec::new();
+  let mut push = |s: usize, e: usize, face: FontFace| {
+    let mut s = s;
+    while s < e {
+      let cut = text[s..e].find('\n').map_or(e, |i| s + i + 1);
+      match faces.last_mut() {
+        Some(last)
+          if last.2 == face
+            && last.1 == s
+            && !text[last.0..last.1].ends_with('\n') =>
+        {
+          last.1 = cut
+        }
+        _ => faces.push((s, cut, face)),
+      }
+      s = cut;
+    }
+  };
+  let mut at = 0;
+  for r in &colors {
+    push(at, r.start, info.face);
+    let mut face = info.face;
+    if r.style.bold {
+      face = face.bolder();
+    }
+    if r.style.italic {
+      face = face.italicized();
+    }
+    push(r.start, r.end, face);
+    at = r.end;
+  }
+  push(at, text.len(), info.face);
+  if faces.is_empty() {
+    faces.push((0, text.len(), info.face));
+  }
+  let params = (key.face, key.size, key.wrap, key.line_height, key.generation);
+  if line_cache.params != Some(params) {
+    line_cache.layouts.clear();
+    line_cache.params = Some(params);
+  }
+  let style = ParagraphStyle {
+    default_size: key.size,
+    line_height: key.line_height,
+    ..Default::default()
+  };
+  let old = std::mem::take(&mut line_cache.layouts);
+  let mut layout = TextLayout { len: text.len(), ..Default::default() };
+  let mut y = 0.0;
+  let mut fi = 0;
+  let mut line_start = 0;
+  while fi < faces.len() {
+    // The runs of one hard line, newline included.
+    let first = fi;
+    while fi < faces.len() && !text[faces[fi].0..faces[fi].1].ends_with('\n') {
+      fi += 1;
+    }
+    fi = (fi + 1).min(faces.len());
+    let line_end = faces[fi - 1].1;
+    let rel: Vec<(usize, usize, FontFace)> = faces[first..fi]
+      .iter()
+      .map(|&(s, e, f)| (s - line_start, e - line_start, f))
+      .collect();
+    let lkey = (text[line_start..line_end].to_string(), rel);
+    let part = match old.get(&lkey) {
+      Some(l) => l.clone(),
+      None => {
+        #[cfg(test)]
+        LAID_OUT.with(|n| n.set(n.get() + 1));
+        let runs: Vec<Run> = faces[first..fi]
+          .iter()
+          .map(|&(s, e, face)| Run::new(&text[s..e], face, key.size))
+          .collect();
+        Rc::new(layout_runs(&runs, key.wrap, &style))
+      }
+    };
+    // A line laid out with its newline ends in an empty line that
+    // belongs to the next one.
+    let ends_in_newline = text[..line_end].ends_with('\n');
+    let keep = if ends_in_newline && part.lines.len() > 1 {
+      part.lines.len() - 1
+    } else {
+      part.lines.len()
+    };
+    for l in &part.lines[..keep] {
+      let mut l = l.clone();
+      l.top += y;
+      l.baseline += y;
+      l.start += line_start;
+      l.end += line_start;
+      for f in &mut l.fragments {
+        f.run += first;
+        f.global_start += line_start;
+      }
+      layout.width = layout.width.max(l.width);
+      layout.lines.push(l);
+    }
+    y = layout.lines.last().map_or(y, |l| l.top + l.height);
+    line_cache.layouts.insert(lkey, part);
+    line_start = line_end;
+  }
+  // Text ending in a newline has an empty last line.
+  if text.ends_with('\n') || layout.lines.is_empty() {
+    let runs = [Run::new("", info.face, key.size)];
+    let empty = layout_runs(&runs, key.wrap, &style);
+    for mut l in empty.lines {
+      l.top += y;
+      l.baseline += y;
+      l.start = text.len();
+      l.end = text.len();
+      layout.lines.push(l);
+    }
+  }
+  layout.height = layout.lines.last().map_or(0.0, |l| l.top + l.height);
+  Prepared { text: text.to_string(), key, layout, faces, colors }
 }
 
 /// Lays out a text area's text at `width` (the full widget width).
@@ -304,7 +725,7 @@ pub fn text_area_layout(
   style: &TextAreaStyle,
   width: f32,
 ) -> TextLayout {
-  let face = if monospace { FontFace::Mono } else { FontFace::Sans };
+  let face = FontFace::from_flags(monospace, false, false);
   let inner = (width - style.padding * 2.0 - SCROLLBAR_GUTTER).max(1.0);
   layout_plain(text, face, effective_size(font_size), inner, style.line_height)
 }
@@ -326,6 +747,27 @@ pub fn text_area_height(
   let max = max_lines.max(min);
   let lines = layout.lines.len().clamp(min, max);
   style.padding * 2.0 + line * lines as f32
+}
+
+/// Height `widget` (a `Widget::TextArea`) wants at `width`, with all its
+/// settings (font, gutter, wrapping): its visual line count clamped to
+/// `min_lines..=max_lines`, plus padding. A text area whose `min_lines`
+/// equals `max_lines` is not laid out at all.
+pub fn measure_text_area(widget: &Widget, width: f32) -> f32 {
+  let Widget::TextArea { value, min_lines, max_lines, .. } = widget else {
+    return 0.0;
+  };
+  let Some(mut info) = field_info(widget) else { return 0.0 };
+  info.width = width;
+  let line = info.line_box();
+  let min = (*min_lines).max(1);
+  let max = (*max_lines).max(min);
+  let lines = if min == max {
+    min
+  } else {
+    info.prepare(value).layout.lines.len().clamp(min, max)
+  };
+  info.padding * 2.0 + line * lines as f32
 }
 
 // ── Tree helpers ─────────────────────────────────────────────────────
@@ -485,29 +927,35 @@ fn field_value_mut(w: &mut Widget) -> Option<&mut String> {
 /// Keeps the caret inside the visible part of the field.
 fn scroll_to_caret(state: &mut TextEditState, info: &FieldInfo) {
   let text = state.editor.text().to_string();
-  let layout = info.layout(&text);
-  let runs = [Run::new(&text, info.face, info.font_size)];
+  let prep = info.prepare(&text);
+  let layout = &prep.layout;
+  let runs = prep.runs(&text);
   let (line, x) = layout.caret(&runs, state.editor.cursor());
   if info.multiline {
     let l = &layout.lines[line];
     let view = info.inner_height();
     if l.top < state.scroll_y {
       state.scroll_y = l.top;
-    } else if l.top + l.height > state.scroll_y + view {
+    } else if l.top + l.height > state.scroll_y + view + 0.01 {
+      // (The tolerance keeps rounding from scrolling a field that is
+      // exactly as tall as its text.)
       state.scroll_y = l.top + l.height - view;
     }
     let max = (layout.height - view).max(0.0);
     state.scroll_y = state.scroll_y.clamp(0.0, max);
-  } else {
-    let view = info.inner_width() - 2.0;
-    if x < state.scroll_x {
-      state.scroll_x = x;
-    } else if x > state.scroll_x + view {
-      state.scroll_x = x - view;
+    if info.wrap {
+      state.scroll_x = 0.0;
+      return;
     }
-    let max = (layout.width - view).max(0.0);
-    state.scroll_x = state.scroll_x.clamp(0.0, max);
   }
+  let view = info.inner_width() - 2.0;
+  if x < state.scroll_x {
+    state.scroll_x = x;
+  } else if x > state.scroll_x + view {
+    state.scroll_x = x - view;
+  }
+  let max = info.max_scroll(layout).x;
+  state.scroll_x = state.scroll_x.clamp(0.0, max);
 }
 
 // ── Input routing ────────────────────────────────────────────────────
@@ -566,13 +1014,16 @@ pub fn handle_input_event(
   }
 
   let text = state.editor.text().to_string();
-  let layout = info.layout(&text);
-  let runs = [Run::new(&text, info.face, info.font_size)];
+  let prep = info.prepare(&text);
+  let runs = prep.runs(&text);
   let line_h = info.line_box().max(1.0);
   let page_lines =
     ((info.inner_height() / line_h).floor() as usize).max(2) - 1;
-  let edit_layout =
-    EditLayout { layout: &layout, runs: &runs, page_lines: page_lines.max(1) };
+  let edit_layout = EditLayout {
+    layout: &prep.layout,
+    runs: &runs,
+    page_lines: page_lines.max(1),
+  };
 
   let before = info.read_only.then(|| state.editor.clone());
   let mut result = state.editor.handle_event(
@@ -636,6 +1087,23 @@ pub fn handle_pointer_event(
         .or_insert_with(|| TextEditState::new(value, info.multiline));
       state.sync(value);
       let offset = offset_at_point(state, &info, origin, pos);
+      if info.line_numbers && pos.x < origin.x + info.text_left() {
+        // A click on a line number selects the line, newline included.
+        let text = state.editor.text();
+        let (s, e) = line_range(text, offset);
+        let e = if e < text.len() { e + 1 } else { e };
+        if mods.shift {
+          // Extend the selection to take in the whole line.
+          let to = if s >= state.editor.cursor() { e } else { s };
+          state.editor.set_cursor(to, true);
+        } else {
+          state.editor.select_range(s, e);
+        }
+        state.click_count = 0;
+        state.dragging = false;
+        interaction.reset_caret_blink();
+        return true;
+      }
 
       let near = (pos - state.last_click_pos).length() < 5.0;
       let quick = time_ms.saturating_sub(state.last_click_ms) < 450;
@@ -729,6 +1197,8 @@ fn field_value(w: &Widget) -> &str {
   }
 }
 
+/// The text offset under `pos` in the field at `origin`; points over
+/// the gutter map to the start of the line.
 fn offset_at_point(
   state: &TextEditState,
   info: &FieldInfo,
@@ -736,15 +1206,11 @@ fn offset_at_point(
   pos: Vec2,
 ) -> usize {
   let text = state.editor.text();
-  let layout = info.layout(text);
-  let runs = [Run::new(text, info.face, info.font_size)];
-  let local = if info.multiline {
-    pos - origin - Vec2::new(info.padding, info.padding - state.scroll_y)
-  } else {
-    let top = (info.height - layout.height) * 0.5;
-    pos - origin - Vec2::new(info.padding - state.scroll_x, top)
-  };
-  layout.offset_at(&runs, local.x, local.y)
+  let prep = info.prepare(text);
+  let runs = prep.runs(text);
+  let scroll = Vec2::new(state.scroll_x, state.scroll_y);
+  let local = pos - info.origin(origin, scroll, &prep.layout);
+  prep.layout.offset_at(&runs, local.x, local.y)
 }
 
 // ── Read-only rich text selection ────────────────────────────────────
@@ -1083,18 +1549,18 @@ pub fn scroll_at(
       let Some(widget) = find_field_mut(root, &id) else { return false };
       let Some(info) = field_info(widget) else { return false };
       let value = field_value(widget).to_string();
-      let layout = info.layout(&value);
-      let max = (layout.height - info.inner_height()).max(0.0);
-      if max <= 0.0 {
+      let max = info.max_scroll(&info.prepare(&value).layout);
+      if max.x <= 0.0 && max.y <= 0.0 {
         return false;
       }
       let state = interaction
         .text_edits
         .entry(id)
         .or_insert_with(|| TextEditState::new(&value, true));
-      let old = state.scroll_y;
-      state.scroll_y = (state.scroll_y + delta.y).clamp(0.0, max);
-      state.scroll_y != old
+      let old = Vec2::new(state.scroll_x, state.scroll_y);
+      state.scroll_y = (state.scroll_y + delta.y).clamp(0.0, max.y);
+      state.scroll_x = (state.scroll_x + delta.x).clamp(0.0, max.x);
+      Vec2::new(state.scroll_x, state.scroll_y) != old
     }
     Some(Target::List(id)) => {
       crate::virtual_list::scroll_list(root, &id, delta.y)
@@ -1174,27 +1640,62 @@ struct FieldColors {
   selection: Color,
 }
 
-/// Draws text, selection, IME underline and caret of a field whose
-/// laid-out text starts at `origin`, clipped to `clip`.
+/// Where a field is drawn and what of it is visible.
+struct Frame {
+  /// Layout origin in window coordinates (after scrolling).
+  origin: Vec2,
+  /// Clip rectangle of the text (top-left, size).
+  clip: (Vec2, Vec2),
+}
+
+/// Draws text, selection, IME underline and caret of a field, and for
+/// a text area the current line, indent guides and highlight colours.
 #[allow(clippy::too_many_arguments)]
 fn draw_field_text(
   ctx: &mut RenderContext,
   d: &Display,
+  prep: &Prepared,
   placeholder: &str,
   info: &FieldInfo,
   colors: &FieldColors,
-  origin: Vec2,
-  clip: (Vec2, Vec2),
+  frame: &Frame,
   focused: bool,
-) -> TextLayout {
+  extras: Option<&TextAreaStyle>,
+) {
+  let (origin, clip) = (frame.origin, frame.clip);
   let scissor =
     paint::scissor_for(ctx, clip.0.x, clip.0.y, clip.1.x, clip.1.y);
   ctx.push_scissor(Some(scissor));
   let visible = (clip.0.y, clip.0.y + clip.1.y);
+  let layout = &prep.layout;
+  let runs = prep.runs(&d.text);
 
-  let layout = info.layout(&d.text);
+  if let Some(style) = extras {
+    if focused && style.current_line_color.3 > 0.0 {
+      for line in current_lines(layout, &d.text, d.cursor) {
+        paint::fill_rect(
+          ctx,
+          clip.0.x,
+          origin.y + line.top,
+          clip.1.x,
+          line.height,
+          style.current_line_color,
+          0.0,
+        );
+      }
+    }
+    if info.indent_guides && style.indent_guide_color.3 > 0.0 {
+      draw_indent_guides(ctx, &d.text, prep, info, style, origin, visible);
+    }
+  }
   if d.text.is_empty() && !placeholder.is_empty() {
-    let ph = info.layout(placeholder);
+    let ph = layout_plain(
+      placeholder,
+      info.face,
+      info.font_size,
+      info.wrap_width(),
+      info.line_height,
+    );
     let runs = [Run::new(placeholder, info.face, info.font_size)];
     paint::draw_layout(
       ctx,
@@ -1205,7 +1706,6 @@ fn draw_field_text(
       visible,
     );
   }
-  let runs = [Run::new(&d.text, info.face, info.font_size)];
   if focused {
     if let Some((s, e)) = d.selection {
       for r in layout.selection_rects(&runs, s, e) {
@@ -1221,14 +1721,12 @@ fn draw_field_text(
       }
     }
   }
-  paint::draw_layout(
-    ctx,
-    origin,
-    &layout,
-    &runs,
-    &[RunPaint::color(colors.text)],
-    visible,
-  );
+  if prep.colors.is_empty() {
+    let paints = vec![RunPaint::color(colors.text); runs.len()];
+    paint::draw_layout(ctx, origin, layout, &runs, &paints, visible);
+  } else {
+    draw_highlighted(ctx, &d.text, prep, &runs, colors.text, origin, visible);
+  }
   let m = fonts::line_metrics(info.face, info.font_size);
   if let Some((s, e)) = d.preedit {
     for r in layout.selection_rects(&runs, s, e) {
@@ -1256,7 +1754,255 @@ fn draw_field_text(
     );
   }
   ctx.pop_scissor();
-  layout
+}
+
+/// The visual lines of the hard line (between newlines) holding
+/// `cursor`.
+fn current_lines<'a>(
+  layout: &'a TextLayout,
+  text: &str,
+  cursor: usize,
+) -> impl Iterator<Item = &'a crate::text_layout::TextLine> {
+  let (s, e) = line_range(text, cursor);
+  layout.lines.iter().filter(move |l| l.start >= s && l.start <= e)
+}
+
+/// Whether visual line `i` starts a hard line (is not a wrapped
+/// continuation).
+fn starts_line(layout: &TextLayout, text: &str, i: usize) -> bool {
+  let start = layout.lines[i].start;
+  i == 0 || start == 0 || text.as_bytes().get(start - 1) == Some(&b'\n')
+}
+
+/// Leading whitespace of a hard line in columns (a tab is four), or
+/// `None` for a blank line.
+fn indent_columns(line: &str) -> Option<usize> {
+  let mut cols = 0;
+  for c in line.chars() {
+    match c {
+      ' ' => cols += 1,
+      '\t' => cols += 4 - cols % 4,
+      _ => return Some(cols),
+    }
+  }
+  None
+}
+
+/// Faint vertical lines at every indent level of the visible lines. A
+/// blank line continues the guides of the lines around it.
+fn draw_indent_guides(
+  ctx: &mut RenderContext,
+  text: &str,
+  prep: &Prepared,
+  info: &FieldInfo,
+  style: &TextAreaStyle,
+  origin: Vec2,
+  visible: (f32, f32),
+) {
+  let unit = style.indent_width.max(1);
+  let space = fonts::measure(info.face, info.font_size, " ");
+  // Indent of the hard line starting at byte `s`, looking past blank
+  // lines (at most 50 each way) for a blank one.
+  let indent_at = |s: usize| -> usize {
+    let line = &text[s..text[s..].find('\n').map_or(text.len(), |i| s + i)];
+    if let Some(cols) = indent_columns(line) {
+      return cols;
+    }
+    let mut up = None;
+    let mut at = s;
+    for _ in 0..50 {
+      if at == 0 {
+        break;
+      }
+      let ps = text[..at - 1].rfind('\n').map_or(0, |i| i + 1);
+      if let Some(c) = indent_columns(&text[ps..at - 1]) {
+        up = Some(c);
+        break;
+      }
+      at = ps;
+    }
+    let mut down = None;
+    let mut at = s + line.len();
+    for _ in 0..50 {
+      if at >= text.len() {
+        break;
+      }
+      let ns = at + 1;
+      let ne = text[ns..].find('\n').map_or(text.len(), |i| ns + i);
+      if let Some(c) = indent_columns(&text[ns..ne]) {
+        down = Some(c);
+        break;
+      }
+      at = ne;
+    }
+    up.unwrap_or(0).min(down.unwrap_or(0))
+  };
+  let layout = &prep.layout;
+  let mut cols = 0;
+  for (i, line) in layout.lines.iter().enumerate() {
+    let top = origin.y + line.top;
+    let starts = starts_line(layout, text, i);
+    if starts {
+      cols = 0;
+    }
+    if top > visible.1 {
+      break;
+    }
+    if top + line.height < visible.0 {
+      continue;
+    }
+    if starts || cols == 0 {
+      let s = text[..line.start].rfind('\n').map_or(0, |i| i + 1);
+      cols = indent_at(s);
+    }
+    let mut c = 0;
+    while c < cols {
+      let x = (origin.x + c as f32 * space).round() + 0.5;
+      paint::fill_rect(
+        ctx,
+        x,
+        top,
+        1.0,
+        line.height,
+        style.indent_guide_color,
+        0.0,
+      );
+      c += unit;
+    }
+  }
+}
+
+/// Draws a laid-out text with highlight colours: each fragment is cut
+/// where the colour changes.
+fn draw_highlighted(
+  ctx: &mut RenderContext,
+  text: &str,
+  prep: &Prepared,
+  runs: &[Run],
+  base: Color,
+  origin: Vec2,
+  visible: (f32, f32),
+) {
+  let colors = &prep.colors;
+  for line in &prep.layout.lines {
+    let top = origin.y + line.top;
+    if top > visible.1 || top + line.height < visible.0 {
+      continue;
+    }
+    let baseline = origin.y + line.baseline;
+    for frag in &line.fragments {
+      if frag.is_space {
+        continue;
+      }
+      let run = &runs[frag.run];
+      let g0 = frag.global_start;
+      let g1 = g0 + (frag.end - frag.start);
+      // The first colour range that ends after the fragment starts.
+      let mut k = colors.partition_point(|r| r.end <= g0);
+      let mut at = g0;
+      while at < g1 {
+        let (end, style) = match colors.get(k) {
+          Some(r) if r.start <= at => (r.end.min(g1), Some(r.style)),
+          Some(r) => (r.start.min(g1), None),
+          None => (g1, None),
+        };
+        let piece = &text[at..end];
+        let x = origin.x
+          + frag.x
+          + if at > g0 {
+            fonts::measure(run.face, run.size, &text[g0..at])
+          } else {
+            0.0
+          };
+        let color = style.map_or(base, |s| s.color);
+        paint::draw_glyphs(ctx, piece, x, baseline, run.face, run.size, color);
+        if let Some(s) = style.filter(|s| s.underline || s.strikethrough) {
+          let w = fonts::measure(run.face, run.size, piece);
+          let m = fonts::line_metrics(run.face, run.size);
+          let thick = (run.size / 14.0).max(1.0);
+          if s.underline {
+            let y = baseline + m.descent * 0.35;
+            paint::fill_rect(ctx, x, y, w, thick, color, 0.0);
+          }
+          if s.strikethrough {
+            let y = baseline - m.ascent * 0.3;
+            paint::fill_rect(ctx, x, y, w, thick, color, 0.0);
+          }
+        }
+        if style.is_some() && end >= colors[k].end {
+          k += 1;
+        }
+        at = end;
+      }
+    }
+  }
+}
+
+/// Line numbers of the visible lines, right-aligned in the gutter; the
+/// caret's line in its own color, wrapped continuations without one.
+#[allow(clippy::too_many_arguments)]
+fn draw_gutter(
+  ctx: &mut RenderContext,
+  d: &Display,
+  prep: &Prepared,
+  info: &FieldInfo,
+  style: &TextAreaStyle,
+  pos: Vec2,
+  origin_y: f32,
+  clip: (Vec2, Vec2),
+  focused: bool,
+) {
+  // The gutter ends halfway into the gap before the text.
+  let edge = pos.x + info.text_left() - GUTTER_GAP * 0.5;
+  let inset = 3.0;
+  paint::fill_rect(
+    ctx,
+    pos.x + inset,
+    pos.y + inset,
+    edge - pos.x - inset,
+    info.height - inset * 2.0,
+    style.gutter_background,
+    (style.idle.corner_radii[0] - inset).max(0.0),
+  );
+  let scissor =
+    paint::scissor_for(ctx, pos.x, clip.0.y, edge - pos.x, clip.1.y);
+  ctx.push_scissor(Some(scissor));
+  let layout = &prep.layout;
+  let text = &d.text;
+  let right = pos.x + info.text_left() - GUTTER_GAP;
+  let (cur_s, cur_e) = line_range(text, d.cursor);
+  // Newlines before the line being numbered, counted as we go.
+  let mut newlines = 0;
+  let mut counted = 0;
+  for (i, line) in layout.lines.iter().enumerate() {
+    let top = origin_y + line.top;
+    if top > clip.0.y + clip.1.y {
+      break;
+    }
+    if !starts_line(layout, text, i) || top + line.height < clip.0.y {
+      continue;
+    }
+    newlines += text.as_bytes()[counted..line.start]
+      .iter()
+      .filter(|&&b| b == b'\n')
+      .count();
+    counted = line.start;
+    let label = (newlines + 1).to_string();
+    let w = fonts::measure(info.face, info.font_size, &label);
+    let current = focused && line.start >= cur_s && line.start <= cur_e;
+    let color =
+      if current { style.gutter_current_color } else { style.gutter_color };
+    paint::draw_glyphs(
+      ctx,
+      &label,
+      right - w,
+      origin_y + line.baseline,
+      info.face,
+      info.font_size,
+      color,
+    );
+  }
+  ctx.pop_scissor();
 }
 
 /// Renders a `Widget::TextArea`.
@@ -1289,14 +2035,22 @@ pub(crate) fn render_text_area(widget: &Widget, ctx: &mut RenderContext) {
 
   let state = ctx.interaction.and_then(|i| i.text_edits.get(id));
   let d = display_for(value, state);
-  let layout = info.layout(&d.text);
+  let prep = info.prepare(&d.text);
+  let layout = &prep.layout;
   let view_h = info.inner_height();
-  let max_scroll = (layout.height - view_h).max(0.0);
-  let scroll = d.scroll.y.clamp(0.0, max_scroll);
-  let origin = pos + Vec2::new(info.padding, info.padding - scroll);
+  let max = info.max_scroll(layout);
+  let scroll = d.scroll.clamp(Vec2::ZERO, max);
+  let origin = info.origin(pos, scroll, layout);
+  // The caret at the very start of a line sits a little left of the
+  // text, so the clip starts a little before it.
+  let clip_x = if info.gutter > 0.0 {
+    pos.x + info.text_left() - 2.0
+  } else {
+    pos.x + 1.0
+  };
   let clip = (
-    Vec2::new(pos.x + 1.0, pos.y + info.padding * 0.5),
-    Vec2::new(size.x - 2.0, size.y - info.padding),
+    Vec2::new(clip_x, pos.y + info.padding * 0.5),
+    Vec2::new(pos.x + size.x - 1.0 - clip_x, size.y - info.padding),
   );
   let colors = FieldColors {
     text: style.text_color,
@@ -1304,24 +2058,38 @@ pub(crate) fn render_text_area(widget: &Widget, ctx: &mut RenderContext) {
     cursor: style.cursor_color,
     selection: style.selection_color,
   };
+  let active = focused && !*read_only;
+  if info.line_numbers {
+    draw_gutter(ctx, &d, &prep, &info, style, pos, origin.y, clip, focused);
+  }
   draw_field_text(
     ctx,
     &d,
+    &prep,
     placeholder,
     &info,
     &colors,
-    origin,
-    clip,
-    focused && !*read_only,
+    &Frame { origin, clip },
+    active,
+    Some(style),
   );
 
-  if max_scroll > 0.5 {
+  if max.y > 0.5 {
     let track_h = size.y - info.padding * 2.0;
     let thumb_h = (track_h * view_h / layout.height).max(16.0).min(track_h);
-    let t = scroll / max_scroll;
+    let t = scroll.y / max.y;
     let x = pos.x + size.x - SCROLLBAR_GUTTER * 0.5 - 3.0;
     let y = pos.y + info.padding + (track_h - thumb_h) * t;
     paint::fill_rect(ctx, x, y, 3.0, thumb_h, style.scrollbar_color, 1.5);
+  }
+  if max.x > 0.5 {
+    let track_w = info.inner_width();
+    let total = track_w + max.x;
+    let thumb_w = (track_w * track_w / total).max(16.0).min(track_w);
+    let t = scroll.x / max.x;
+    let x = pos.x + info.text_left() + (track_w - thumb_w) * t;
+    let y = pos.y + size.y - info.padding * 0.5 - 2.0;
+    paint::fill_rect(ctx, x, y, thumb_w, 3.0, style.scrollbar_color, 1.5);
   }
 }
 
@@ -1364,15 +2132,25 @@ pub(crate) fn render_text_input(widget: &Widget, ctx: &mut RenderContext) {
   }
   let state = ctx.interaction.and_then(|i| i.text_edits.get(id));
   let d = display_for(value, state);
-  let layout = info.layout(&d.text);
-  let top = (size.y - layout.height) * 0.5;
+  let prep = info.prepare(&d.text);
+  let top = (size.y - prep.layout.height) * 0.5;
   let origin = pos + Vec2::new(info.padding - d.scroll.x, top);
   let clip = (
     Vec2::new(pos.x + info.padding * 0.5, pos.y + 1.0),
     Vec2::new(size.x - info.padding, size.y - 2.0),
   );
   let colors = input_colors(style);
-  draw_field_text(ctx, &d, placeholder, &info, &colors, origin, clip, focused);
+  draw_field_text(
+    ctx,
+    &d,
+    &prep,
+    placeholder,
+    &info,
+    &colors,
+    &Frame { origin, clip },
+    focused,
+    None,
+  );
 }
 
 /// Where the caret of the focused text field is, in window coordinates
@@ -1387,19 +2165,19 @@ pub fn ime_cursor_area(
   let id = interaction.focused_id.as_deref()?;
   let widget = find_field(root, id)?;
   let info = field_info(widget)?;
-  let (pos, size) = field_rect(root, interaction, id)?;
+  let (pos, _) = field_rect(root, interaction, id)?;
   let value = field_value(widget);
   let d = display_for(value, interaction.text_edits.get(id));
-  let layout = info.layout(&d.text);
+  let prep = info.prepare(&d.text);
+  let layout = &prep.layout;
   let origin = if info.multiline {
-    let max_scroll = (layout.height - info.inner_height()).max(0.0);
-    let scroll = d.scroll.y.clamp(0.0, max_scroll);
-    pos + Vec2::new(info.padding, info.padding - scroll)
+    info.origin(pos, d.scroll, layout)
   } else {
-    let top = (size.y - layout.height) * 0.5;
+    // Single-line inputs draw with their scroll as it is.
+    let top = (info.height - layout.height) * 0.5;
     pos + Vec2::new(info.padding - d.scroll.x, top)
   };
-  let runs = [Run::new(&d.text, info.face, info.font_size)];
+  let runs = prep.runs(&d.text);
   let (line, x) = layout.caret(&runs, d.cursor);
   let m = fonts::line_metrics(info.face, info.font_size);
   let l = &layout.lines[line];
@@ -1449,6 +2227,91 @@ mod tests {
     assert!((many - (one + 3.0 * line)).abs() < 0.01);
     let min3 = text_area_height("", 14.0, false, &s, 3, 6, 300.0);
     assert!((min3 - (one + 2.0 * line)).abs() < 0.01);
+  }
+
+  fn info(text: &str, wrap: bool) -> FieldInfo {
+    let mut w = Widget::text_area("t");
+    if let Widget::TextArea { value, font, highlighter, bounds, .. } = &mut w {
+      *value = text.to_string();
+      *font = Some(fonts::FIRA_CODE.into());
+      *highlighter = TextHighlighter::new(
+        crate::text_highlight::MarkdownHighlighter::new(Default::default()),
+      );
+      bounds.width = if wrap { 260.0 } else { 2000.0 };
+    }
+    field_info(&w).unwrap()
+  }
+
+  /// The layout put together from single lines is the layout of the
+  /// whole text.
+  fn assert_same_as_whole(text: &str) {
+    let info = info(text, true);
+    let prep = info.prepare(text);
+    let runs = prep.runs(text);
+    let style = ParagraphStyle {
+      default_size: info.font_size,
+      line_height: info.line_height,
+      ..Default::default()
+    };
+    let whole = layout_runs(&runs, info.wrap_width(), &style);
+    let got = &prep.layout;
+    assert_eq!(got.lines.len(), whole.lines.len(), "{text:?}");
+    assert!((got.height - whole.height).abs() < 0.01);
+    assert!((got.width - whole.width).abs() < 0.01);
+    for (a, b) in got.lines.iter().zip(&whole.lines) {
+      assert_eq!((a.start, a.end), (b.start, b.end), "{text:?}");
+      assert!(
+        (a.top - b.top).abs() < 0.01 && (a.baseline - b.baseline).abs() < 0.01
+      );
+      assert_eq!(a.fragments.len(), b.fragments.len());
+      for (f, g) in a.fragments.iter().zip(&b.fragments) {
+        assert_eq!(
+          (f.run, f.start, f.end, f.global_start),
+          (g.run, g.start, g.end, g.global_start)
+        );
+        assert!((f.x - g.x).abs() < 0.01);
+      }
+    }
+  }
+
+  #[test]
+  fn lines_laid_out_one_by_one_match_the_whole_text() {
+    assert_same_as_whole("");
+    assert_same_as_whole("\n");
+    assert_same_as_whole("one");
+    assert_same_as_whole("a\n\nb\n");
+    assert_same_as_whole(
+      "# Title\n\nSome **bold** words that wrap around the edge of the \
+       field more than once, with `code` too.\n- item\n\n```\nx\n```\n",
+    );
+  }
+
+  #[test]
+  fn an_edit_lays_out_only_its_line_again() {
+    let mut text: String = (0..200).map(|i| format!("line {i}\n")).collect();
+    let info = info(&text, true);
+    let laid_out = || LAID_OUT.with(|n| n.get());
+    let at_start = laid_out();
+    let before = info.prepare(&text);
+    assert_eq!(laid_out() - at_start, 200);
+    text.insert_str(text.find("line 100").unwrap(), "**new** ");
+    let at_edit = laid_out();
+    let after = info.prepare(&text);
+    assert_eq!(laid_out() - at_edit, 1);
+    assert_eq!(after.layout.lines.len(), before.layout.lines.len());
+    let line = after
+      .layout
+      .lines
+      .iter()
+      .find(|l| l.start > 0 && text[l.start..].starts_with("**new**"))
+      .unwrap();
+    assert!(line.fragments.len() > 1);
+    let again = info.prepare(&text);
+    assert!(
+      Rc::ptr_eq(&after, &again),
+      "an unchanged text is not laid out again"
+    );
+    assert_same_as_whole(&text);
   }
 
   #[test]

@@ -2,6 +2,16 @@
 
 Gloomy embeds Liberation Sans (regular, bold, italic, bold italic) and Liberation Mono (regular, bold). They cover Latin, Greek and Cyrillic. The renderer and the CPU-side text layout use the same fonts, which is how text areas and Markdown wrap text during layout.
 
+## Fira Code
+
+Gloomy also bundles Fira Code 6.2 Regular and Bold (SIL Open Font License 1.1, `crates/gloomy-core/src/fonts/LICENSE-FiraCode.txt`), unchanged from the upstream release, as a second monospace family for code and editors. Use the name `fonts::FIRA_CODE` (`"fira-code"`) or `fonts::FIRA_CODE_BOLD` wherever a font name goes (a text area's `font`, `TextInputStyle::font`, rich text's `font_family`, a highlighter's spans), or get the faces with `fonts::fira_code()` and `fonts::fira_code_bold()`. `FontFace::bolder()` turns Fira Code Regular into Bold, and `is_mono()` is true for both. Both faces have the same advance for every character, so bold words keep the columns.
+
+`fonts::set_mono_family(MonoFamily::FiraCode)` makes Fira Code the family of all monospace text in the process: rich text `<code>`, inline code and code blocks in Markdown, `monospace` styles and text areas with `monospace`. Call it at startup, before text is laid out. Fira Code is a little smaller than Liberation Mono at the same font size (its letters take less of the line height), so code may want a slightly larger size. `FontFace::Mono` stays Liberation Mono.
+
+The faces join the font table the first time they are asked for, so programs that do not use them only carry the 610 KB of font data in the binary. Fira Code covers Latin, Greek, Cyrillic, box drawing and many arrows and symbols; other characters fall back as below.
+
+**No ligatures.** Fira Code's ligatures (`->`, `!=`, `>=` drawn as one sign) need text shaping, which gloomy does not do: text is drawn glyph by glyph with kerning only. Fira Code therefore shows `->` as its two characters. A shaping engine (`rustybuzz`, `swash`) would have to replace the text pipeline, which draws characters through `wgpu_text`, not shaped glyph ids; that is not planned for now.
+
 ## Fallback for emoji, CJK and symbols
 
 A character the current face lacks is drawn and measured with the first font that has it:
@@ -21,6 +31,8 @@ Fallback text is scaled so its em matches the surrounding text, and its baseline
 **Limits.** There is no text shaping: emoji sequences joined with zero-width joiners (family emoji, some professions), skin-tone modifiers and flags show as their separate parts, and scripts that need shaping (Arabic, the Indic scripts) are not joined correctly. Right-to-left text is laid out left to right.
 
 ## Adding fonts
+
+A font registered by the application under the name `fira-code` or `fira-code-bold` before first use takes the place of the bundled one.
 
 `GloomyRenderer::add_font(name, bytes)` (or `fonts::register_font(name, bytes)`) registers a TrueType or OpenType font under a name. Use the name as a widget's `font`, in `TextInputStyle::font`, or as `font_family` of rich text. Text in a registered font is measured with that font's own metrics, so it wraps correctly; before, wrapping used Liberation Sans' widths. The glyph cache is rebuilt once when a font is added.
 

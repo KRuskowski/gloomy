@@ -585,6 +585,25 @@ pub enum Widget {
     /// Use the monospace face.
     #[serde(default)]
     monospace: bool,
+    /// Font by name, overriding `monospace`: `fonts::FIRA_CODE` for the
+    /// bundled Fira Code, `"mono"`, or a font registered with
+    /// `fonts::register_font`.
+    #[serde(default)]
+    font: Option<String>,
+    /// Wrap long lines at the edge; otherwise they run on and the text
+    /// scrolls sideways.
+    #[serde(default = "default_true")]
+    wrap: bool,
+    /// Line numbers in a gutter on the left.
+    #[serde(default)]
+    line_numbers: bool,
+    /// Faint vertical lines at each indent level
+    /// (`TextAreaStyle::indent_width` columns).
+    #[serde(default)]
+    indent_guides: bool,
+    /// Colours the text (see `text_highlight`).
+    #[serde(skip)]
+    highlighter: crate::text_highlight::TextHighlighter,
     /// Smallest height, in lines.
     #[serde(default = "default_span_one")]
     min_lines: usize,
@@ -1132,6 +1151,11 @@ impl Widget {
       placeholder: String::new(),
       font_size: 0.0,
       monospace: false,
+      font: None,
+      wrap: true,
+      line_numbers: false,
+      indent_guides: false,
+      highlighter: Default::default(),
       min_lines: 1,
       max_lines: default_max_lines(),
       submit: crate::text_area::SubmitMode::Enter,

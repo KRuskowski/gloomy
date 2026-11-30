@@ -156,7 +156,7 @@ More detail is in [docs/theming.md](docs/theming.md).
 | `Markdown` | Markdown as wrapped rich text: headings, lists, quotes, code blocks with a highlighting hook, tables; updates incrementally while text streams in; can shrink to its text for chat bubbles. |
 | `Button` | Clickable box that reports its `action` string. |
 | `TextInput` | Single-line text field with cursor, selection, clipboard and optional validation rules. |
-| `TextArea` | Multi-line text field that wraps, grows up to a maximum height and submits on Enter (configurable). |
+| `TextArea` | Multi-line text field that wraps, grows up to a maximum height and submits on Enter (configurable). For editing files: line numbers, current line, indent guides, unwrapped lines and syntax colours (`text_highlight`, with a Markdown highlighter). |
 | `NumberInput` | Numeric field with min, max, step and spinner buttons. |
 | `Autocomplete` | Text field with a list of suggestions. |
 | `DatePicker` | Date field with a calendar popup. |
@@ -181,7 +181,7 @@ More detail is in [docs/theming.md](docs/theming.md).
 
 Further pages: [animation](docs/animation.md), [icons](docs/icons.md), [widget overview](docs/widgets/overview.md), [TextArea](docs/widgets/text_area.md), [Markdown](docs/widgets/markdown.md), [VirtualList](docs/widgets/virtual_list.md), [TabBar](docs/widgets/tab_bar.md), [dialogs, popovers, toasts, tooltips and menus](docs/overlays.md), [input, shortcuts and clipboard](docs/input.md), [the event loop](docs/app_loop.md), [fonts and fallback](docs/fonts.md), [Tab](docs/widgets/tab.md), [Tree](docs/widgets/tree.md), [DataGrid](docs/datagrid.md), [rich text markup](docs/rich_text.md).
 
-Text is drawn with `wgpu_text`. The renderer embeds the Liberation Sans family (regular, bold, italic, bold italic) and Liberation Mono (regular, bold), registered as `regular`, `bold`, `italic`, `bold-italic`, `mono` and `mono-bold`; rich text `<b>`, `<i>` and `<code>` switch between them. `gloomy_core::fonts` measures text with the same faces on the CPU, which is how the text area and Markdown widgets wrap text during layout. Characters Liberation lacks (emoji, Chinese, Japanese, Korean, many symbols) are drawn with fallback fonts found on the system at runtime, emoji in color where a color emoji font is installed; see [docs/fonts.md](docs/fonts.md). `GloomyRenderer::add_font` registers more fonts by name for widgets' `font` field; text in them is measured with their own metrics. `svg_loader::load_svg_texture` rasterizes an SVG into a texture.
+Text is drawn with `wgpu_text`. The renderer embeds the Liberation Sans family (regular, bold, italic, bold italic) and Liberation Mono (regular, bold), registered as `regular`, `bold`, `italic`, `bold-italic`, `mono` and `mono-bold`; rich text `<b>`, `<i>` and `<code>` switch between them. Fira Code Regular and Bold come along as `fira-code` and `fira-code-bold` for code and editors (drawn without ligatures). `gloomy_core::fonts` measures text with the same faces on the CPU, which is how the text area and Markdown widgets wrap text during layout. Characters Liberation lacks (emoji, Chinese, Japanese, Korean, many symbols) are drawn with fallback fonts found on the system at runtime, emoji in color where a color emoji font is installed; see [docs/fonts.md](docs/fonts.md). `GloomyRenderer::add_font` registers more fonts by name for widgets' `font` field; text in them is measured with their own metrics. `svg_loader::load_svg_texture` rasterizes an SVG into a texture.
 
 ## Headless rendering and testing
 

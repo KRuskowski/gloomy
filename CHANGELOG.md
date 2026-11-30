@@ -2,6 +2,21 @@
 
 All notable changes to Gloomy are listed here, newest first. Entries marked **Breaking** need changes in programs that use Gloomy.
 
+## Unreleased
+
+### Added
+
+- Text areas can work as a small editor for files: line numbers on the left (a click on a number selects that line), a soft background on the line with the text cursor, faint guides that show how far lines are indented, and long lines that run on and scroll sideways instead of wrapping. See docs/widgets/text_area.md, "Editing files".
+- Coloured text in text areas: a program can colour what is typed, line by line (`text_highlight::LineHighlighter`, set as the text area's `highlighter`). Gloomy comes with one for Markdown that colours headings, bold and italic text, code, links, lists, quotes, code blocks and comments; the lines of a code block can be coloured in their own language by the program (for example with syntect).
+- The Fira Code font comes with Gloomy, for code and editors (`fonts::FIRA_CODE`, regular and bold). A program can also make it the font of all code in its windows, in messages as well as in editors (`fonts::set_mono_family`). Its joined signs for `->` or `!=` (ligatures) are not shown: Gloomy draws one character at a time, so they appear as their separate characters.
+- Long texts stay quick to edit: a text area keeps its layout and colours between frames and, after a key press, lays out and colours again only the line that changed. A 32 KiB file takes a few milliseconds per key press instead of re-doing the whole text.
+
+### Changed
+
+- **Breaking**: `Widget::TextArea` has five more fields (`font`, `wrap`, `line_numbers`, `indent_guides`, `highlighter`) and `TextAreaStyle` six more (`current_line_color`, `gutter_color`, `gutter_current_color`, `gutter_background`, `indent_guide_color`, `indent_width`). Programs that create them with `Widget::text_area(id)`, `TextAreaStyle::from_theme` or `..Default::default()`, or match them with `..`, need no change; programs that write out every field add the new ones. RON files are unaffected (all new fields have defaults).
+- `FontFace::is_mono()` is also true for Fira Code, and `FontFace::bolder()` turns Fira Code into Fira Code Bold.
+- The height of a text area in a layout now takes its font, line numbers and wrapping into account (`text_area::measure_text_area`); `text_area_height` and `text_area_layout` are unchanged for code that calls them.
+
 ## 0.2.0 - 2026-11-29
 
 ### Added

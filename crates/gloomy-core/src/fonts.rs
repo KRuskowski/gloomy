@@ -1,7 +1,10 @@
 //! Fonts shared by the renderer and CPU-side text layout.
 //!
 //! Gloomy embeds the Liberation Sans and Liberation Mono families (SIL Open
-//! Font License 1.1, see `fonts/LICENSE-Liberation.txt`). Text layout code
+//! Font License 1.1, see `fonts/LICENSE-Liberation.txt`), and Fira Code
+//! Regular and Bold as a second monospace family for code and editors
+//! ([`FIRA_CODE`], SIL Open Font License 1.1, see
+//! `fonts/LICENSE-FiraCode.txt`). Text layout code
 //! measures with the same fonts the renderer draws with, which is what lets
 //! widgets such as `TextArea` and `Markdown` wrap text during layout
 //! without a GPU.
@@ -49,6 +52,103 @@ const SANS_BOLD_ITALIC: &[u8] =
   include_bytes!("fonts/LiberationSans-BoldItalic.ttf");
 const MONO_REGULAR: &[u8] = include_bytes!("fonts/LiberationMono-Regular.ttf");
 const MONO_BOLD: &[u8] = include_bytes!("fonts/LiberationMono-Bold.ttf");
+const FIRA_CODE_REGULAR: &[u8] = include_bytes!("fonts/FiraCode-Regular.ttf");
+const FIRA_CODE_BOLD_DATA: &[u8] = include_bytes!("fonts/FiraCode-Bold.ttf");
+
+/// Name of the bundled Fira Code Regular face. Use it wherever a font
+/// name goes (a widget's `font`, `TextInputStyle::font`, rich text's
+/// `font_family`) or get the face with [`fira_code`]. Gloomy draws Fira
+/// Code without its ligatures: it has no text shaping, so `->` or `!=`
+/// show as their separate characters.
+pub const FIRA_CODE: &str = "fira-code";
+/// Name of the bundled Fira Code Bold face (see [`FIRA_CODE`]).
+pub const FIRA_CODE_BOLD: &str = "fira-code-bold";
+
+/// Table indices of Fira Code Regular and Bold, once registered.
+static FIRA: OnceLock<(u16, u16)> = OnceLock::new();
+
+fn fira_indices() -> (u16, u16) {
+  *FIRA.get_or_init(|| {
+    let add = |name: &str, data: &'static [u8]| {
+      // A font the application registered under the name first wins,
+      // as with `register_font`.
+      let known =
+        table().read().expect("font table").by_name.get(name).copied();
+      let index = known.unwrap_or_else(|| {
+        let font =
+          FontArc::try_from_slice(data).expect("embedded font is valid");
+        push_named(font, name)
+      });
+      index as u16
+    };
+    (
+      add(FIRA_CODE, FIRA_CODE_REGULAR),
+      add(FIRA_CODE_BOLD, FIRA_CODE_BOLD_DATA),
+    )
+  })
+}
+
+/// The bundled Fira Code Regular face. It joins the font table the
+/// first time it is asked for (renderers pick it up then), so programs
+/// that never use it pay nothing at run time.
+pub fn fira_code() -> FontFace {
+  FontFace::Custom(fira_indices().0)
+}
+
+/// The bundled Fira Code Bold face (see [`fira_code`]).
+pub fn fira_code_bold() -> FontFace {
+  FontFace::Custom(fira_indices().1)
+}
+
+/// The family of monospace text: what rich text `<code>`, Markdown
+/// code, `monospace` styles and text areas with `monospace` are set in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MonoFamily {
+  /// Liberation Mono, the default.
+  #[default]
+  Liberation,
+  /// The bundled Fira Code ([`FIRA_CODE`]).
+  FiraCode,
+}
+
+/// 0: Liberation Mono, 1: Fira Code.
+static MONO_FAMILY: AtomicU8 = AtomicU8::new(0);
+
+/// Sets the family of all monospace text for the whole process. Call it
+/// at startup, before text is laid out: layouts made before keep their
+/// old measurements. `FontFace::Mono` itself stays Liberation Mono.
+pub fn set_mono_family(family: MonoFamily) {
+  if family == MonoFamily::FiraCode {
+    // Register the faces now, so the renderer has them from the start.
+    fira_indices();
+  }
+  let v = match family {
+    MonoFamily::Liberation => 0,
+    MonoFamily::FiraCode => 1,
+  };
+  MONO_FAMILY.store(v, Ordering::SeqCst);
+}
+
+/// The family set with [`set_mono_family`].
+pub fn mono_family() -> MonoFamily {
+  match MONO_FAMILY.load(Ordering::SeqCst) {
+    1 => MonoFamily::FiraCode,
+    _ => MonoFamily::Liberation,
+  }
+}
+
+/// Whether `face` is Fira Code, regular or bold, without registering it.
+fn fira_role(face: FontFace) -> Option<bool> {
+  let FontFace::Custom(i) = face else { return None };
+  let (regular, bold) = *FIRA.get()?;
+  if i == regular {
+    Some(false)
+  } else if i == bold {
+    Some(true)
+  } else {
+    None
+  }
+}
 
 /// A font face: one of the embedded faces, or a font registered with
 /// [`register_font`].
@@ -92,10 +192,14 @@ impl FontFace {
     FontFace::MonoBold,
   ];
 
-  /// Picks a face from style flags. Mono has no italic face, so italic
-  /// monospace text uses the upright face.
+  /// Picks a face from style flags. Monospace text uses the family set
+  /// with [`set_mono_family`] (Liberation Mono unless changed); neither
+  /// has an italic face, so italic monospace text is upright.
   pub fn from_flags(mono: bool, bold: bool, italic: bool) -> Self {
+    let fira = mono_family() == MonoFamily::FiraCode;
     match (mono, bold, italic) {
+      (true, true, _) if fira => fira_code_bold(),
+      (true, false, _) if fira => fira_code(),
       (true, true, _) => FontFace::MonoBold,
       (true, false, _) => FontFace::Mono,
       (false, true, true) => FontFace::SansBoldItalic,
@@ -133,6 +237,8 @@ impl FontFace {
       Some("bold-italic") => FontFace::SansBoldItalic,
       Some("mono") | Some("monospace") => FontFace::Mono,
       Some("mono-bold") => FontFace::MonoBold,
+      Some(FIRA_CODE) => fira_code(),
+      Some(FIRA_CODE_BOLD) => fira_code_bold(),
       Some(other) => {
         let t = table().read().expect("font table");
         match t.by_name.get(other) {
@@ -156,9 +262,11 @@ impl FontFace {
     }
   }
 
-  /// Whether this is a monospace face.
+  /// Whether this is a monospace face: Liberation Mono or the bundled
+  /// Fira Code.
   pub fn is_mono(self) -> bool {
     matches!(self, FontFace::Mono | FontFace::MonoBold)
+      || fira_role(self).is_some()
   }
 
   /// The same face with bold switched on.
@@ -167,6 +275,7 @@ impl FontFace {
       FontFace::Sans => FontFace::SansBold,
       FontFace::SansItalic => FontFace::SansBoldItalic,
       FontFace::Mono => FontFace::MonoBold,
+      other if fira_role(other) == Some(false) => fira_code_bold(),
       other => other,
     }
   }
@@ -333,9 +442,14 @@ pub fn register_font(
     return Ok(FontFace::Custom(i as u16));
   }
   let font = FontArc::try_from_vec(data.to_vec()).map_err(|_| InvalidFont)?;
+  Ok(FontFace::Custom(push_named(font, name) as u16))
+}
+
+/// Adds `font` to the table under `name` and returns its index.
+fn push_named(font: FontArc, name: &str) -> usize {
   let index = push_entry(font, name, FontSource::Registered);
   table().write().expect("font table").by_name.insert(name.to_string(), index);
-  Ok(FontFace::Custom(index as u16))
+  index
 }
 
 /// Adds a font to the fallback chain, ahead of system fonts. Use it to

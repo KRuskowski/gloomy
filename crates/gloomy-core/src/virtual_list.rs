@@ -638,6 +638,9 @@ fn hash_widget(w: &Widget, h: &mut impl Hasher) {
       value,
       font_size,
       monospace,
+      font,
+      wrap,
+      line_numbers,
       min_lines,
       max_lines,
       width,
@@ -647,6 +650,9 @@ fn hash_widget(w: &Widget, h: &mut impl Hasher) {
       value.hash(h);
       hash_f32(h, *font_size);
       monospace.hash(h);
+      font.hash(h);
+      wrap.hash(h);
+      line_numbers.hash(h);
       min_lines.hash(h);
       max_lines.hash(h);
       hash_opt(h, *width);

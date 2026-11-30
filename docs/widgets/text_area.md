@@ -32,14 +32,72 @@ TextArea(id: "composer", placeholder: "Message", max_lines: 10, submit: CtrlEnte
 | `placeholder` | `""` | Shown while empty. |
 | `font_size` | 0 (= 14) | Font size in logical pixels. |
 | `monospace` | `false` | Use Liberation Mono. |
+| `font` | `None` | A font by name, overriding `monospace`: `fonts::FIRA_CODE` for the bundled Fira Code, `"mono"`, or a registered font. |
+| `wrap` | `true` | Wrap long lines at the edge. Off, they run on and the field scrolls sideways: with the caret, and with the x part of a wheel delta (a horizontal wheel or touchpad). |
+| `line_numbers` | `false` | Line numbers in a gutter on the left. |
+| `indent_guides` | `false` | Faint vertical lines at each indent level (`style.indent_width` columns). |
+| `highlighter` | none | A `text_highlight::TextHighlighter` that colours the text; not in RON. |
 | `min_lines` / `max_lines` | 1 / 8 | Height range in lines; longer text scrolls. |
 | `submit` | `Enter` | `Enter` (Shift+Enter = newline), `ShiftEnter`, `CtrlEnter` (Cmd on macOS) or `Never`. |
 | `clear_on_submit` | `true` | Empty the field after submitting. |
 | `read_only` | `false` | Allow selection and copy, block edits. |
 | `width` / `height` | `None` | Fixed size; otherwise the layout decides the width and the line count the height. |
-| `style` | dark defaults | `TextAreaStyle`: idle/focused box, text, placeholder, cursor, selection and scrollbar colors, padding, line height. `TextAreaStyle::from_theme` derives one from a `Theme`. |
+| `style` | dark defaults | `TextAreaStyle`: idle/focused box, text, placeholder, cursor, selection and scrollbar colors, padding, line height, and for editors the current line, gutter and indent guide colors and the indent width. `TextAreaStyle::from_theme` derives one from a `Theme`; `TextAreaStyle::editor` does too and adds a current-line background and a gutter background. |
 
 Inside a `Column` with `align_items: Stretch`, or as a flexible child of a `Row`, the text area wraps at the width it is given and its parent grows with it. `compute_layout` picks up text changes on its own; calling `ui.mark_dirty()` first is no longer needed (it is still accepted).
+
+## Editing files
+
+![Editor snapshot](../../tests/snapshots/text_editor.png)
+
+For editing files rather than writing messages, a text area can look like a small code editor:
+
+```rust
+use gloomy_core::fonts;
+use gloomy_core::text_area::{SubmitMode, TextAreaStyle};
+use gloomy_core::text_highlight::{MarkdownHighlighter, MarkdownSyntaxColors, TextHighlighter};
+
+// Make the highlighter once and clone it into the widget every frame:
+// text areas compare highlighters by identity.
+let markdown = TextHighlighter::new(MarkdownHighlighter::new(MarkdownSyntaxColors::psychotropic()));
+
+let mut editor = Widget::text_area("notes");
+if let Widget::TextArea { font, line_numbers, indent_guides, wrap, highlighter, style, submit, clear_on_submit, min_lines, max_lines, .. } = &mut editor {
+  *font = Some(fonts::FIRA_CODE.into());
+  *line_numbers = true;
+  *indent_guides = true;
+  *wrap = true;
+  *highlighter = markdown.clone();
+  *style = TextAreaStyle::editor(&theme);
+  *submit = SubmitMode::Never;
+  *clear_on_submit = false;
+  (*min_lines, *max_lines) = (30, 30);
+}
+```
+
+- **Line numbers** (`line_numbers`) are right-aligned in a gutter left of the text; a wrapped line shows its number on its first row only. The number of the line with the caret is drawn in `gutter_current_color` while the field has focus. A click on a number selects that line with its newline, Shift+click extends the selection by whole lines.
+- **Current line**: `style.current_line_color` (set by `TextAreaStyle::editor`) is drawn behind every row of the line with the caret while the field has focus.
+- **Indent guides** (`indent_guides`) mark every `style.indent_width` columns of a line's leading whitespace (a tab counts four columns); blank lines continue the guides of the lines around them.
+- **Wrapping** (`wrap`): off, long lines run on, the caret is followed sideways and a horizontal scrollbar appears; `scroll_at` takes the x part of a wheel delta (a horizontal wheel or touchpad); turning a vertical wheel with Shift held into a horizontal one is up to the application.
+- **Colours** (`highlighter`): see below.
+
+Layout and colours are cached per widget id between frames. Typing lays out only the hard line that changed and highlights from the first changed line until the highlighter's state matches the old one again. For a 32 KiB Markdown file (`a_32_kib_markdown_file_stays_fast` in `tests/text_editor.rs`, unoptimised test build) the first layout takes about 140 ms, a key press about 6 ms and a frame without changes about 1.5 ms; an optimised build is several times faster. A text area whose `min_lines` equals `max_lines` is not laid out to find its height.
+
+### Syntax colours
+
+`text_highlight::LineHighlighter` colours text one line at a time:
+
+```rust
+impl LineHighlighter for MyHighlighter {
+  type State = MyState; // Clone + PartialEq: where the previous line left off
+  fn start(&self) -> MyState { ... }
+  fn highlight_line(&self, line: &str, state: &mut MyState, out: &mut Vec<StyledRange>) { ... }
+}
+```
+
+Each `StyledRange` gives byte offsets in the line and a `SpanStyle` (color, bold, italic, underline, strikethrough); text without a range keeps the field's text color, later ranges win where they overlap. Bold and italic switch to the bold and italic face of the field's font where it has one (Fira Code and Liberation Mono have bold, no italic). The state must compare equal exactly when the rest of the text would come out the same; that is what lets an edit stop highlighting early. `TextHighlighter::highlight_all(text)` runs a highlighter over a whole text, for tests.
+
+`MarkdownHighlighter` colours Markdown source: headings (bold), `*emphasis*`, `**strong**`, `~~strikethrough~~`, inline code, links and their targets, autolinks and HTML tags, list markers and task boxes, block quotes, rules, table pipes, code fences and HTML comments (dimmed, also over several lines). It looks at one line at a time, so emphasis that spans lines stays plain. `MarkdownSyntaxColors::psychotropic()` and `MarkdownSyntaxColors::from_theme(&theme)` give its colours. Lines inside a fenced code block go to a `FenceHighlighter` for the fence's language (`MarkdownHighlighter::new(colors).with_fences(my_syntect_fences)`); without one they are drawn in `code_block` color.
 
 ## Caret and input method
 

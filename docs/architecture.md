@@ -60,11 +60,12 @@ Input handling is centralized in `gloomy-app` and propagated via `InteractionSta
 
 These modules in `gloomy-core` work together for text-heavy UIs such as chat clients:
 
-- `fonts`: the embedded Liberation Sans and Mono faces, shared by the renderer and CPU-side measuring, so text can be wrapped during layout without a GPU.
+- `fonts`: the embedded Liberation Sans and Mono faces and the bundled Fira Code, shared by the renderer and CPU-side measuring, so text can be wrapped during layout without a GPU.
 - `text_layout`: wraps runs of styled text into lines and maps between byte offsets and positions (carets, hit testing, selection rectangles).
 - `text_edit`: `TextEditor`, the editing core (cursor, selection, word motion, undo, clipboard) used by `TextInput` and `TextArea`.
 - `input`: toolkit-neutral `InputEvent`s converted from winit, and `Shortcuts` for application key bindings. `clipboard`: the `Clipboard` trait with memory and system implementations.
-- `text_area`: the `TextArea` widget and the input routing functions `handle_input_event`, `handle_pointer_event` and `scroll_at`. Editing state is kept in `InteractionState` by widget id.
+- `text_area`: the `TextArea` widget and the input routing functions `handle_input_event`, `handle_pointer_event` and `scroll_at`. Editing state is kept in `InteractionState` by widget id. Layouts and highlighting of each text area are cached per widget id (a thread-local cache of the last 64 fields) and redone per changed hard line.
+- `text_highlight`: syntax colouring for text areas: the `LineHighlighter` hook, its incremental `HighlightCache`, and `MarkdownHighlighter` for Markdown source with a `FenceHighlighter` hook for code fences.
 - `markdown`: Markdown to rich text blocks, block layout, the `Markdown` widget and its incremental `MarkdownDocument` cache.
 - `virtual_list`: the `VirtualList` widget, which lays out and draws only visible items using cached heights from `layout_engine::measure_height`.
 - `tab_bar`, `overlay`: the `TabBar` widget, and modal dialogs and toasts built as an overlay layer drawn by `ui::render_overlay` after the main tree. The renderer draws in layers (each layer's shapes, images, then text): the main tree, its floating parts (open dropdowns, a list's jump pill), then each child of the overlay root, so later layers cover earlier ones, text included (see `GloomyRenderer` and [overlays](overlays.md#drawing-order)).

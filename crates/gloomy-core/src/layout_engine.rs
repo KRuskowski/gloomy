@@ -618,20 +618,8 @@ pub fn intrinsic_width(widget: &Widget, available: f32) -> f32 {
 /// height, as `compute_layout` would use it.
 pub fn measure_height(widget: &Widget, width: f32) -> f32 {
   match widget {
-    Widget::TextArea {
-      value,
-      font_size,
-      monospace,
-      style,
-      min_lines,
-      max_lines,
-      height,
-      ..
-    } => height.unwrap_or_else(|| {
-      crate::text_area::text_area_height(
-        value, *font_size, *monospace, style, *min_lines, *max_lines, width,
-      )
-    }),
+    Widget::TextArea { height, .. } => height
+      .unwrap_or_else(|| crate::text_area::measure_text_area(widget, width)),
     Widget::Markdown { source, style, highlighter, cache, .. } => {
       cache.height_for(source, style, highlighter, width)
     }

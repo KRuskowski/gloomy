@@ -17,4 +17,4 @@ pub use gloomy_core::{
   WidgetBounds,
 };
 pub use schedule::{FrameScheduler, Waker};
-pub use window::GloomyWindow;
+pub use window::{clamp_zoom, physical_to_logical, GloomyWindow, ZOOM_RANGE};

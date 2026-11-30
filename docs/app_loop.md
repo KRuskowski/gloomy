@@ -53,6 +53,21 @@ app
 
 `examples/chat_demo.rs` is a complete version: its canned replies come from a background thread through a `Waker`.
 
+## Zoom
+
+A window can zoom its whole UI, the way a web browser zooms a page: `win.set_zoom(ctx.queue, 1.25)` in the draw callback makes everything a quarter larger, on top of the system's scale factor (a HiDPI screen). The UI is then laid out in logical pixels of the zoomed size: at 150 % a window 1500 physical pixels wide is 1000 logical pixels wide (`win.renderer.size()`), so layouts adapt to the smaller room as they would in a smaller window. Text is laid out and drawn again at the new size and stays sharp; shapes, icons and pictures scale with it, and mouse positions reach `on_cursor_move` in the same logical pixels (`gloomy_app::physical_to_logical`), so a click lands on what is drawn under the pointer. The input method's candidate window follows the caret at every zoom.
+
+```rust
+.on_draw(move |win, ctx| {
+  // The user's choice (Ctrl+= / Ctrl+-), applied before laying out.
+  win.set_zoom(ctx.queue, state.zoom);
+  let size = win.renderer.size();
+  // ... lay out and render at `size` ...
+})
+```
+
+`win.zoom()` returns the zoom, `win.scale_factor()` the product of the system's scale and the zoom, and `win.unzoomed_size()` the window's size without the zoom, for an application that caps its zoom so its layout keeps a smallest size. The zoom is kept between a quarter and five times (`ZOOM_RANGE`). Headless rendering (`HeadlessConfig::scale_factor`, the driver's `scale_factor`) shows a zoomed UI the same way: render 1650 × 1140 pixels at scale 1.5 for a 1100 × 760 layout at 150 %.
+
 ## Animations
 
 An [`Animator`](animation.md) keeps tweens and springs on a clock the draw callback advances with `anim.tick(dt)`. Ask for the next frame while `anim.is_animating()` is true, and for stepped loops (a sprite with a few poses) set a timer with `anim.next_change()` instead, so they draw a dozen frames a second rather than one per display refresh. With `GLOOMY_REDUCED_MOTION=1` nothing moves and nothing asks for frames.

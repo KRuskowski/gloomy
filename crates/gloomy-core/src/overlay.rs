@@ -444,6 +444,26 @@ impl ToastQueue {
     id
   }
 
+  /// Changes the text of toast `id` and shows it `seconds` from now,
+  /// in its place and without sliding in again, for a value that
+  /// changes while it is shown (a zoom level pressed up and down).
+  /// Returns false when the toast is gone; push a new one then.
+  pub fn update(
+    &mut self,
+    id: u64,
+    text: impl Into<String>,
+    seconds: f32,
+  ) -> bool {
+    match self.toasts.iter_mut().find(|t| t.id == id) {
+      Some(t) => {
+        t.text = text.into();
+        t.remaining = seconds;
+        true
+      }
+      None => false,
+    }
+  }
+
   /// Removes every toast whose button reports `action`. Returns whether
   /// there was one.
   pub fn dismiss_action(&mut self, action: &str) -> bool {
@@ -1064,6 +1084,29 @@ mod tests {
     s.push("sticky", ToastKind::Error, f32::INFINITY);
     s.tick(100.0);
     assert!(!s.is_animating());
+  }
+
+  #[test]
+  fn an_updated_toast_keeps_its_place_and_starts_its_time_again() {
+    let mut q = ToastQueue::new();
+    q.animate = true;
+    let id = q.push("110 %", ToastKind::Info, 1.0);
+    q.tick(TOAST_ENTER);
+    let place = newest_x(&q);
+    // Nearly gone, sliding out: an update brings it back in place with
+    // the new text and its full time, without sliding in again.
+    q.tick(1.0 - TOAST_ENTER - TOAST_EXIT * 0.5);
+    assert!(newest_x(&q) > place + 1.0);
+    assert!(q.update(id, "125 %", 1.0));
+    assert_eq!(q.toasts().len(), 1);
+    assert_eq!(q.toasts()[0].text, "125 %");
+    assert_eq!(q.toasts()[0].id, id);
+    assert!((newest_x(&q) - place).abs() < 0.5);
+    assert_eq!(q.next_expiry(), Some(1.0));
+    // A toast that is gone cannot be updated.
+    q.tick(1.5);
+    assert!(!q.update(id, "150 %", 1.0));
+    assert!(q.is_empty());
   }
 
   #[test]

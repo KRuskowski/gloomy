@@ -6,7 +6,48 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::window::{CursorIcon, Window};
 
+/// The smallest and the largest zoom a window takes (a quarter and five
+/// times the normal size).
+pub const ZOOM_RANGE: (f32, f32) = (0.25, 5.0);
+
+/// `zoom` as a window takes it: within [`ZOOM_RANGE`], and 1 (no zoom)
+/// for a value that is not a number.
+pub fn clamp_zoom(zoom: f32) -> f32 {
+  if zoom.is_finite() {
+    zoom.clamp(ZOOM_RANGE.0, ZOOM_RANGE.1)
+  } else {
+    1.0
+  }
+}
+
+/// Where a point given in the window's physical pixels lies in the
+/// logical pixels the UI is laid out in, for the system's scale factor
+/// and the window's zoom. Mouse positions reach the callbacks this way,
+/// so hit-testing agrees with what is drawn at every zoom.
+pub fn physical_to_logical(
+  x: f64,
+  y: f64,
+  scale_factor: f64,
+  zoom: f32,
+) -> gloomy_core::Vec2 {
+  let scale = scale_factor * zoom as f64;
+  gloomy_core::Vec2::new((x / scale) as f32, (y / scale) as f32)
+}
+
 /// A gloomy window with its own rendering context.
+///
+/// # Zoom
+///
+/// Besides the system's scale factor (a HiDPI screen) a window has a
+/// zoom of its own, 1 by default, which an application sets with
+/// [`set_zoom`](Self::set_zoom), for example on Ctrl+= and Ctrl+-, the
+/// way a web browser zooms a page. The UI is laid out in logical pixels
+/// of the zoomed size: at 150 % a window 1500 physical pixels wide is
+/// 1000 logical pixels wide, so layouts adapt to the smaller room the
+/// way they do in a smaller window. Text is laid out and drawn again at
+/// the new size, so it stays sharp; shapes, icons and pictures scale
+/// with it, and mouse positions come to the callbacks in the same
+/// logical pixels.
 pub struct GloomyWindow {
   pub window: Arc<Window>,
   surface: wgpu::Surface<'static>,
@@ -19,6 +60,8 @@ pub struct GloomyWindow {
   ime_allowed: Option<bool>,
   /// When the window opened: the start of its animation clock.
   pub(crate) started: Instant,
+  /// The application's zoom on top of the system's scale factor.
+  zoom: f32,
 }
 
 impl GloomyWindow {
@@ -70,7 +113,55 @@ impl GloomyWindow {
       ime_area: None,
       ime_allowed: None,
       started: Instant::now(),
+      zoom: 1.0,
     })
+  }
+
+  /// The system's scale factor (1 on a normal screen, 2 on many HiDPI
+  /// ones), without the window's zoom.
+  pub fn system_scale_factor(&self) -> f32 {
+    self.window.scale_factor() as f32
+  }
+
+  /// Physical pixels per logical pixel: the system's scale factor times
+  /// the window's zoom. The renderer uses it.
+  pub fn scale_factor(&self) -> f32 {
+    self.system_scale_factor() * self.zoom
+  }
+
+  /// The window's zoom, 1 unless [`set_zoom`](Self::set_zoom) changed
+  /// it.
+  pub fn zoom(&self) -> f32 {
+    self.zoom
+  }
+
+  /// Zooms the whole UI by `zoom` (1.5 for 150 %), on top of the
+  /// system's scale factor; it is kept within [`ZOOM_RANGE`]. Takes
+  /// effect at once: call it in the draw callback before reading
+  /// `renderer.size()` and laying out. Returns whether the zoom changed.
+  pub fn set_zoom(&mut self, queue: &wgpu::Queue, zoom: f32) -> bool {
+    let zoom = clamp_zoom(zoom);
+    if zoom == self.zoom {
+      return false;
+    }
+    self.zoom = zoom;
+    let scale = self.scale_factor();
+    self.renderer.resize(queue, self.config.width, self.config.height, scale);
+    // The caret's place in logical pixels of the old zoom is stale.
+    self.ime_area = None;
+    true
+  }
+
+  /// The window's size in the system's logical pixels, as if it were
+  /// not zoomed: what [`set_zoom`](Self::set_zoom) divides. An
+  /// application that wants to keep a smallest layout can cap its zoom
+  /// with it.
+  pub fn unzoomed_size(&self) -> gloomy_core::Vec2 {
+    let s = self.system_scale_factor();
+    gloomy_core::Vec2::new(
+      self.config.width as f32 / s,
+      self.config.height as f32 / s,
+    )
   }
 
   /// Asks for another frame as soon as possible. Call it from the draw
@@ -126,9 +217,11 @@ impl GloomyWindow {
       return;
     }
     self.ime_area = Some((pos, size));
+    // winit's logical pixels are the system's, without the zoom.
+    let z = self.zoom as f64;
     self.window.set_ime_cursor_area(
-      winit::dpi::LogicalPosition::new(pos.x as f64, pos.y as f64),
-      winit::dpi::LogicalSize::new(size.x as f64, size.y as f64),
+      winit::dpi::LogicalPosition::new(pos.x as f64 * z, pos.y as f64 * z),
+      winit::dpi::LogicalSize::new(size.x as f64 * z, size.y as f64 * z),
     );
   }
 
@@ -167,12 +260,8 @@ impl GloomyWindow {
     self.config.width = width;
     self.config.height = height;
     self.surface.configure(device, &self.config);
-    self.renderer.resize(
-      queue,
-      width,
-      height,
-      self.window.scale_factor() as f32,
-    );
+    let scale = self.scale_factor();
+    self.renderer.resize(queue, width, height, scale);
   }
 
   /// Renders a frame.
@@ -198,12 +287,8 @@ impl GloomyWindow {
             );
       self.config.width = width;
       self.config.height = height;
-      self.renderer.resize(
-        queue,
-        width,
-        height,
-        self.window.scale_factor() as f32,
-      );
+      let scale = self.scale_factor();
+      self.renderer.resize(queue, width, height, scale);
     }
 
     self.renderer.prepare(device, queue);
@@ -224,5 +309,32 @@ impl GloomyWindow {
   /// Returns the window ID.
   pub fn id(&self) -> winit::window::WindowId {
     self.window.id()
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn zoom_stays_within_its_range() {
+    assert_eq!(clamp_zoom(1.5), 1.5);
+    assert_eq!(clamp_zoom(0.1), ZOOM_RANGE.0);
+    assert_eq!(clamp_zoom(12.0), ZOOM_RANGE.1);
+    assert_eq!(clamp_zoom(f32::NAN), 1.0);
+    assert_eq!(clamp_zoom(f32::INFINITY), 1.0);
+  }
+
+  #[test]
+  fn mouse_positions_are_divided_by_scale_and_zoom() {
+    // 150 % on a normal screen: physical 300, 150 is logical 200, 100.
+    let p = physical_to_logical(300.0, 150.0, 1.0, 1.5);
+    assert_eq!(p, gloomy_core::Vec2::new(200.0, 100.0));
+    // A HiDPI screen (2) at 80 %: 1.6 physical pixels per logical one.
+    let p = physical_to_logical(160.0, 32.0, 2.0, 0.8);
+    assert!((p.x - 100.0).abs() < 1e-4 && (p.y - 20.0).abs() < 1e-4);
+    // No zoom: only the system's scale.
+    let p = physical_to_logical(50.0, 40.0, 2.0, 1.0);
+    assert_eq!(p, gloomy_core::Vec2::new(25.0, 20.0));
   }
 }

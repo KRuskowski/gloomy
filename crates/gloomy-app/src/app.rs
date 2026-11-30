@@ -473,18 +473,15 @@ impl GloomyApp {
       WindowEvent::CursorMoved { position, .. } => {
         if let Some(win) = state.windows.get_mut(&window_id) {
           if let Some(cb) = self.cursor_move_fn.as_mut() {
-            let scale = win.window.scale_factor();
-            let logical_x = position.x / scale;
-            let logical_y = position.y / scale;
-            if false {
-              // Reduced noise, enable if needed
-              log::info!(
-                "Input: Phys({:?}) -> Log({:?})",
-                position,
-                (logical_x, logical_y)
-              );
-            }
-            cb(win, logical_x as f32, logical_y as f32);
+            // In the UI's logical pixels: the system's scale and the
+            // window's zoom divided out.
+            let p = crate::window::physical_to_logical(
+              position.x,
+              position.y,
+              win.window.scale_factor(),
+              win.zoom(),
+            );
+            cb(win, p.x, p.y);
           }
         }
       }

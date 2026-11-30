@@ -2,6 +2,13 @@
 
 All notable changes to Gloomy are listed here, newest first. Entries marked **Breaking** need changes in programs that use Gloomy.
 
+## 0.3.2 - 2026-11-30
+
+### Added
+
+- A window can zoom its whole content, the way a web browser zooms a page: a program can make everything larger or smaller, for example when the user presses Ctrl and + or Ctrl and -, on top of the size the computer's display settings already give (`GloomyWindow::set_zoom`). Text is drawn anew at the new size and stays sharp; buttons, icons and pictures grow with it. The layout sees a correspondingly smaller (or larger) window, so screens that adapt to small windows adapt to a large zoom the same way. Mouse clicks land on what is drawn under the pointer at every zoom, and the input method's window for Chinese, Japanese and other languages stays next to the text cursor. A program can find out how large the window is without the zoom (`GloomyWindow::unzoomed_size`), for example to stop zooming before its layout gets too cramped. See docs/app_loop.md, "Zoom".
+- A notification that is already shown can get a new text and its full time again, in its place and without sliding in a second time (`ToastQueue::update`), for a value that changes while it is shown, such as a zoom level pressed up and down.
+
 ## 0.3.1 - 2026-11-30
 
 ### Added

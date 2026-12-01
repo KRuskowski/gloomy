@@ -792,11 +792,8 @@ pub(crate) fn walk_with_origin<'a>(
         child_origin += e.offset;
       }
       if *scrollable {
-        if let Some(s) =
-          id.as_ref().and_then(|i| interaction.scroll_offsets.get(i))
-        {
-          child_origin -= *s;
-        }
+        child_origin -=
+          crate::scrollbar::container_offset(widget, Some(interaction));
       }
       for child in children {
         walk_with_origin(child, child_origin, interaction, f);
@@ -1058,12 +1055,36 @@ pub fn handle_input_event(
 /// Shift+click to extend, double-click for a word, triple-click for a
 /// line, and drag to select. Pressing on a field focuses it.
 ///
+/// Scrollbars of text areas, `VirtualList`s and scrollable containers
+/// come first: a press on one drags its thumb or pages, and the bar
+/// keeps the pointer until the release (see [`crate::scrollbar`]).
+///
 /// Returns `true` when a text field used the event.
 pub fn handle_pointer_event(
   root: &Widget,
   interaction: &mut InteractionState,
   event: PointerEvent,
 ) -> bool {
+  // A scrollbar under the pointer, or one that holds it, comes first.
+  let now = std::time::Instant::now();
+  match event {
+    PointerEvent::Down { pos, .. }
+      if crate::scrollbar::pointer_down(root, interaction, pos, now) =>
+    {
+      return true;
+    }
+    PointerEvent::Move { pos } => {
+      if let Some(used) =
+        crate::scrollbar::pointer_move(root, interaction, pos, now)
+      {
+        return used;
+      }
+    }
+    PointerEvent::Up { .. } if crate::scrollbar::pointer_up(interaction) => {
+      return true;
+    }
+    _ => {}
+  }
   match event {
     PointerEvent::Down { pos, mods, time_ms } => {
       let Some((id, origin)) = field_at(root, interaction, pos) else {
@@ -1566,11 +1587,18 @@ pub fn scroll_at(
       crate::virtual_list::scroll_list(root, &id, delta.y)
     }
     Some(Target::Container(id)) => {
-      interaction.handle_scroll(&id, -delta);
+      // As far as the content goes, the same limits the scrollbar has.
+      let mut max = Vec2::ZERO;
+      walk_with_origin(root, Vec2::ZERO, interaction, &mut |w, _| {
+        if w.id() == Some(id.as_str()) {
+          max = crate::scrollbar::max_scroll(w);
+        }
+        true
+      });
       let e = interaction.scroll_offsets.entry(id).or_insert(Vec2::ZERO);
-      e.x = e.x.max(0.0);
-      e.y = e.y.max(0.0);
-      true
+      let old = e.clamp(Vec2::ZERO, max);
+      *e = (old + delta).clamp(Vec2::ZERO, max);
+      *e != old
     }
     None => false,
   }
@@ -2074,22 +2102,114 @@ pub(crate) fn render_text_area(widget: &Widget, ctx: &mut RenderContext) {
     Some(style),
   );
 
+  for (bar, look) in bars_with_looks(&info, layout, view_h, scroll, pos) {
+    crate::scrollbar::draw(ctx, &bar, style.scrollbar_color, look);
+  }
+}
+
+/// Width of the strip along the right edge of a text area that takes
+/// presses on its vertical scrollbar (wider than the thumb, which sits
+/// in the scrollbar gutter).
+const AREA_BAR_WIDTH: f32 = 12.0;
+
+/// The scrollbars of a text area at `pos` showing `layout` scrolled by
+/// `scroll`, with how each is drawn.
+fn bars_with_looks(
+  info: &FieldInfo,
+  layout: &TextLayout,
+  view_h: f32,
+  scroll: Vec2,
+  pos: Vec2,
+) -> Vec<(crate::scrollbar::Bar, crate::scrollbar::Look)> {
+  use crate::scrollbar::{Axis, Bar, Look, Owner};
+  let max = info.max_scroll(layout);
+  let mut out = Vec::new();
   if max.y > 0.5 {
-    let track_h = size.y - info.padding * 2.0;
-    let thumb_h = (track_h * view_h / layout.height).max(16.0).min(track_h);
-    let t = scroll.y / max.y;
-    let x = pos.x + size.x - SCROLLBAR_GUTTER * 0.5 - 3.0;
-    let y = pos.y + info.padding + (track_h - thumb_h) * t;
-    paint::fill_rect(ctx, x, y, 3.0, thumb_h, style.scrollbar_color, 1.5);
+    // The thumb at rest: 3 wide, its right edge 4 from the field's.
+    let middle = AREA_BAR_WIDTH - SCROLLBAR_GUTTER * 0.5 - 1.5;
+    out.push((
+      Bar {
+        id: info.id.clone(),
+        owner: Owner::TextArea,
+        axis: Axis::Vertical,
+        track_pos: pos + Vec2::new(info.width - AREA_BAR_WIDTH, info.padding),
+        track_size: Vec2::new(
+          AREA_BAR_WIDTH,
+          (info.height - info.padding * 2.0).max(0.0),
+        ),
+        viewport: view_h,
+        content: layout.height,
+        offset: scroll.y,
+      },
+      Look { rest: 3.0, wide: 6.0, middle },
+    ));
   }
   if max.x > 0.5 {
+    // The thumb at rest: 3 high, half the padding above the bottom.
+    let band = (info.padding * 0.5 + 4.0).max(10.0);
+    let middle = band - info.padding * 0.5 - 0.5;
     let track_w = info.inner_width();
-    let total = track_w + max.x;
-    let thumb_w = (track_w * track_w / total).max(16.0).min(track_w);
-    let t = scroll.x / max.x;
-    let x = pos.x + info.text_left() + (track_w - thumb_w) * t;
-    let y = pos.y + size.y - info.padding * 0.5 - 2.0;
-    paint::fill_rect(ctx, x, y, thumb_w, 3.0, style.scrollbar_color, 1.5);
+    out.push((
+      Bar {
+        id: info.id.clone(),
+        owner: Owner::TextArea,
+        axis: Axis::Horizontal,
+        track_pos: pos + Vec2::new(info.text_left(), info.height - band),
+        track_size: Vec2::new(track_w, band),
+        viewport: track_w,
+        content: track_w + max.x,
+        offset: scroll.x,
+      },
+      Look { rest: 3.0, wide: 6.0, middle },
+    ));
+  }
+  out
+}
+
+/// The scrollbars of text area `widget` with its top-left corner at
+/// `pos`.
+pub(crate) fn area_bars(
+  widget: &Widget,
+  pos: Vec2,
+  interaction: Option<&InteractionState>,
+) -> Vec<crate::scrollbar::Bar> {
+  let Widget::TextArea { id, value, style, .. } = widget else {
+    return Vec::new();
+  };
+  // A transparent thumb hides the bar and turns it off, as in lists.
+  if style.scrollbar_color.3 <= 0.0 {
+    return Vec::new();
+  }
+  let Some(info) = field_info(widget) else { return Vec::new() };
+  let state = interaction.and_then(|i| i.text_edits.get(id));
+  let d = display_for(value, state);
+  let prep = info.prepare(&d.text);
+  let layout = &prep.layout;
+  let scroll = d.scroll.clamp(Vec2::ZERO, info.max_scroll(layout));
+  bars_with_looks(&info, layout, info.inner_height(), scroll, pos)
+    .into_iter()
+    .map(|(bar, _)| bar)
+    .collect()
+}
+
+/// Scrolls text area `id` to `offset` on `axis` (the scrollbar was
+/// dragged or its track pressed).
+pub(crate) fn set_area_scroll(
+  root: &Widget,
+  interaction: &mut InteractionState,
+  id: &str,
+  axis: crate::scrollbar::Axis,
+  offset: f32,
+) {
+  let Some(widget) = find_field(root, id) else { return };
+  let value = field_value(widget);
+  let state = interaction
+    .text_edits
+    .entry(id.to_string())
+    .or_insert_with(|| TextEditState::new(value, true));
+  match axis {
+    crate::scrollbar::Axis::Vertical => state.scroll_y = offset,
+    crate::scrollbar::Axis::Horizontal => state.scroll_x = offset,
   }
 }
 

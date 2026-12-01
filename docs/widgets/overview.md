@@ -7,7 +7,7 @@ Gloomy provides a comprehensive set of widgets for building data-driven UIs.
 - **[Container](container.md)**: The fundamental building block. Supports Flexbox and Grid layouts, padding, margins, borders, and shadows.
 - **Divider**: Visual separator (horizontal or vertical).
 - **Spacer**: Empty space for layout adjustments.
-- **Scrollbar**: Interactive scrollbar for containers (typically managed automatically).
+- **Scrollbar**: A stand-alone scrollbar widget that shows a position. Scrollable containers, lists and text areas draw their own [scrollbars](scrollbar.md), which can be dragged, paged and pointed at like a desktop application's.
 - **Tab**: Tabbed container for switching views. [Read more](tab.md).
 - **[TabBar](tab_bar.md)**: Content-less tab row with status dots, badges and close buttons, for switching sessions or agents.
 

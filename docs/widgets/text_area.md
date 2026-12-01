@@ -79,6 +79,7 @@ if let Widget::TextArea { font, line_numbers, indent_guides, wrap, highlighter, 
 - **Current line**: `style.current_line_color` (set by `TextAreaStyle::editor`) is drawn behind every row of the line with the caret while the field has focus.
 - **Indent guides** (`indent_guides`) mark every `style.indent_width` columns of a line's leading whitespace (a tab counts four columns); blank lines continue the guides of the lines around them.
 - **Wrapping** (`wrap`): off, long lines run on, the caret is followed sideways and a horizontal scrollbar appears; `scroll_at` takes the x part of a wheel delta (a horizontal wheel or touchpad); turning a vertical wheel with Shift held into a horizontal one is up to the application.
+- **Scrollbars**: both can be dragged and their tracks pressed to page, without moving the caret or the focus; see [Scrollbars](scrollbar.md).
 - **Colours** (`highlighter`): see below.
 
 Layout and colours are cached per widget id between frames. Typing lays out only the hard line that changed and highlights from the first changed line until the highlighter's state matches the old one again. For a 32 KiB Markdown file (`a_32_kib_markdown_file_stays_fast` in `tests/text_editor.rs`, unoptimised test build) the first layout takes about 140 ms, a key press about 6 ms and a frame without changes about 1.5 ms; an optimised build is several times faster. A text area whose `min_lines` equals `max_lines` is not laid out to find its height.

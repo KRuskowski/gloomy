@@ -62,6 +62,8 @@ pub struct GloomyWindow {
   pub(crate) started: Instant,
   /// The application's zoom on top of the system's scale factor.
   zoom: f32,
+  /// Where the pointer was last seen, in physical pixels.
+  pub(crate) cursor: Option<winit::dpi::PhysicalPosition<f64>>,
 }
 
 impl GloomyWindow {
@@ -114,6 +116,7 @@ impl GloomyWindow {
       ime_allowed: None,
       started: Instant::now(),
       zoom: 1.0,
+      cursor: None,
     })
   }
 

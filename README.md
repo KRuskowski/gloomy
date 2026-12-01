@@ -112,7 +112,7 @@ Containers arrange their children according to `Layout`:
 - `justify_content`: `Start`, `Center`, `End`, `SpaceBetween` or `SpaceAround` on the main axis.
 - `template_columns`: for grids, a list of `Px(f32)`, `Fr(f32)` or `Auto` tracks.
 
-Children control their own size with `width`/`height` (fixed sizes, where the widget has them), `flex` (a share of the remaining space along the main axis), and, inside a grid, `grid_col`, `grid_row`, `col_span` and `row_span`. Containers add `padding` and can be `scrollable`, with the scroll offset kept in `InteractionState`. Widgets without a fixed size use an intrinsic size estimated from their content; for text this is an estimate from the character count, not a measurement. See the layout scene in the screenshots and `examples/grid_ui.rs`.
+Children control their own size with `width`/`height` (fixed sizes, where the widget has them), `flex` (a share of the remaining space along the main axis), and, inside a grid, `grid_col`, `grid_row`, `col_span` and `row_span`. Containers add `padding` and can be `scrollable`, with the scroll offset kept in `InteractionState` and a scrollbar that can be dragged like a desktop application's (see [docs/widgets/scrollbar.md](docs/widgets/scrollbar.md)). Widgets without a fixed size use an intrinsic size estimated from their content; for text this is an estimate from the character count, not a measurement. See the layout scene in the screenshots and `examples/grid_ui.rs`.
 
 ## Styles and themes
 

@@ -472,6 +472,7 @@ impl GloomyApp {
 
       WindowEvent::CursorMoved { position, .. } => {
         if let Some(win) = state.windows.get_mut(&window_id) {
+          win.cursor = Some(position);
           if let Some(cb) = self.cursor_move_fn.as_mut() {
             // In the UI's logical pixels: the system's scale and the
             // window's zoom divided out.
@@ -515,6 +516,21 @@ impl GloomyApp {
           // callback sets another (an `Animator`'s).
           let clock = now.duration_since(win.started).as_secs_f64();
           win.renderer.set_animation_time(clock);
+          // A held scrollbar track pages again: the pointer, where it
+          // is, goes to the application once more before the frame.
+          if win.scheduler.take_pointer_resend(now) {
+            if let (Some(cb), Some(p)) =
+              (self.cursor_move_fn.as_mut(), win.cursor)
+            {
+              let p = crate::window::physical_to_logical(
+                p.x,
+                p.y,
+                win.window.scale_factor(),
+                win.zoom(),
+              );
+              cb(win, p.x, p.y);
+            }
+          }
           if let Some(draw_fn) = self.draw_fn.as_mut() {
             let ctx = DrawContext {
               device: &state.device,
@@ -532,6 +548,9 @@ impl GloomyApp {
           let spinning = win.renderer.spinning();
           let fps = win.renderer.spinner_style().fps;
           win.scheduler.spinner_drawn(now, spinning, fps);
+          if let Some(at) = win.renderer.scroll_repeat_at() {
+            win.scheduler.resend_pointer_at(at);
+          }
         }
       }
 

@@ -12,6 +12,10 @@
 //! - a timer is due: a blinking caret, a toast that expires, eased
 //!   scrolling that continues ([`redraw_at`](FrameScheduler::redraw_at)),
 //! - another thread woke the loop through a [`Waker`],
+//! - a scrollbar's track is held and paging repeats
+//!   ([`resend_pointer_at`](FrameScheduler::resend_pointer_at)): at that
+//!   time the pointer position goes to the application again, then the
+//!   frame is drawn,
 //! - the last frame drew a spinner that turns
 //!   ([`spinner_drawn`](FrameScheduler::spinner_drawn)): the next frame
 //!   follows a sixtieth of a second later (the spinner style's `fps`),
@@ -46,6 +50,8 @@ pub struct FrameScheduler {
   /// A redraw was handed to the window system and not drawn yet.
   in_flight: bool,
   frames: u64,
+  /// The pointer position is due to be sent again at this time.
+  pointer_at: Option<Instant>,
 }
 
 impl FrameScheduler {
@@ -83,6 +89,24 @@ impl FrameScheduler {
       let fps = fps.clamp(1.0, 240.0);
       self.redraw_after(now, Duration::from_secs_f32(1.0 / fps));
     }
+  }
+
+  /// Asks for the pointer position to be sent to the application again
+  /// at `at`, and for a frame then: a scrollbar's track is held, and
+  /// paging repeats at that time (`GloomyRenderer::scroll_repeat_at`).
+  pub fn resend_pointer_at(&mut self, at: Instant) {
+    self.pointer_at = Some(self.pointer_at.map_or(at, |p| p.min(at)));
+    self.redraw_at(at);
+  }
+
+  /// Called at the start of a frame: whether the pointer position is
+  /// due to be sent again now. Clears the request when it is.
+  pub fn take_pointer_resend(&mut self, now: Instant) -> bool {
+    if self.pointer_at.is_some_and(|p| p <= now) {
+      self.pointer_at = None;
+      return true;
+    }
+    false
   }
 
   /// Whether a frame is wanted now or later.
@@ -258,6 +282,30 @@ mod tests {
       }
     }
     frames
+  }
+
+  #[test]
+  fn a_held_scrollbar_track_gets_the_pointer_again_at_its_time() {
+    let t0 = Instant::now();
+    let ms = |m: u64| t0 + Duration::from_millis(m);
+    let mut s = FrameScheduler::new();
+    s.begin_frame(t0);
+    assert!(!s.take_pointer_resend(t0), "nothing asked for");
+    s.resend_pointer_at(ms(400));
+    // The loop sleeps until then, and a frame comes at that time.
+    assert_eq!(s.poll(ms(10)), Wake { redraw: false, wake_at: Some(ms(400)) });
+    assert!(s.poll(ms(400)).redraw);
+    s.begin_frame(ms(400));
+    assert!(s.take_pointer_resend(ms(400)));
+    // Once only.
+    assert!(!s.take_pointer_resend(ms(401)));
+    // A frame drawn earlier for another reason does not send it early.
+    s.resend_pointer_at(ms(450));
+    s.request_redraw();
+    s.poll(ms(420));
+    s.begin_frame(ms(420));
+    assert!(!s.take_pointer_resend(ms(420)));
+    assert_eq!(s.poll(ms(421)).wake_at, Some(ms(450)));
   }
 
   #[test]

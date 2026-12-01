@@ -6,6 +6,7 @@
 - **Animation.** The draw callback calls `win.request_redraw()` when something is still moving and needs the next frame, for example while `gloomy_core::tick` reports eased scrolling.
 - **Timers.** `win.redraw_at(instant)` and `win.redraw_after(duration)` ask for a frame at a later time: the next caret blink, the moment a toast expires, when a tooltip should appear. Of several requests the earliest wins; requests further out survive frames drawn in between.
 - **Spinners.** A frame that drew a loading [spinner](widgets/spinner.md) asks for the next one a sixtieth of a second later, until no spinner is on screen. `GloomyApp` sets the renderer's animation clock (`renderer.set_animation_time`) to the seconds since the window opened before each frame; the draw callback can set its own.
+- **A held scrollbar track.** While the user holds the button on a scrollbar's track, paging repeats: the window sends the last pointer position to `on_cursor_move` again at the time the renderer reports (`renderer.scroll_repeat_at()`), then draws. See [Scrollbars](widgets/scrollbar.md#wiring).
 - **Wakeups from other threads.** `GloomyApp::waker()` returns a `Waker` that any thread can call; the loop wakes, runs the `on_wake` callback for each window and redraws.
 
 The draw callback receives `ctx.now` (the frame time) and `ctx.dt` (seconds since the window's previous frame). Because frames only come when needed, `dt` can be long after a quiet period; clamp it before feeding animations.
@@ -78,7 +79,7 @@ The caret of the focused text field is solid while the user types and for 500 ms
 
 ## Mouse cursor and input method
 
-- `gloomy_core::cursor::cursor_icon_at(&ui, overlay, &interaction, pos)` returns the cursor for a point: an I-beam over text fields and selectable text, a pointing hand over links, buttons and tabs, the default arrow elsewhere (and the I-beam while a selection is being dragged). Pass it to `win.set_cursor_icon(icon)` on every mouse move; repeated values are ignored.
+- `gloomy_core::cursor::cursor_icon_at(&ui, overlay, &interaction, pos)` returns the cursor for a point: an I-beam over text fields and selectable text, a pointing hand over links, buttons and tabs, the default arrow elsewhere, scrollbars included (and the I-beam while a selection is being dragged, the arrow while a scrollbar is). Pass it to `win.set_cursor_icon(icon)` on every mouse move; repeated values are ignored.
 - `gloomy_core::text_area::ime_cursor_area(&ui, &interaction)` returns the caret rectangle of the focused text field. `win.update_text_input(&ui, &interaction)` uses it to enable the input method while a text field has focus and to place its candidate window at the caret.
 
 ## Testing the schedule

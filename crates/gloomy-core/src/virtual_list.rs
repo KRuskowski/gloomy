@@ -32,6 +32,7 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Width reserved on the right for the scrollbar.
 pub const LIST_SCROLLBAR_GUTTER: f32 = 10.0;
@@ -103,6 +104,58 @@ impl VirtualListStyle {
   }
 }
 
+/// A scroll offset asked for while the tree is only borrowed (dragging
+/// the scrollbar goes through `handle_pointer_event`, which gets `&Widget`),
+/// taken at the next layout. An atomic, so the list state stays `Sync`.
+struct Requested(AtomicU64);
+
+impl Requested {
+  const NONE: u64 = u64::MAX;
+
+  fn get(&self) -> Option<f32> {
+    match self.0.load(Ordering::Relaxed) {
+      Self::NONE => None,
+      bits => Some(f32::from_bits(bits as u32)),
+    }
+  }
+
+  fn set(&self, y: Option<f32>) {
+    let bits = y.map_or(Self::NONE, |y| u64::from(y.to_bits()));
+    self.0.store(bits, Ordering::Relaxed);
+  }
+
+  fn take(&self) -> Option<f32> {
+    match self.0.swap(Self::NONE, Ordering::Relaxed) {
+      Self::NONE => None,
+      bits => Some(f32::from_bits(bits as u32)),
+    }
+  }
+}
+
+impl Default for Requested {
+  fn default() -> Self {
+    Self(AtomicU64::new(Self::NONE))
+  }
+}
+
+impl Clone for Requested {
+  fn clone(&self) -> Self {
+    Self(AtomicU64::new(self.0.load(Ordering::Relaxed)))
+  }
+}
+
+impl PartialEq for Requested {
+  fn eq(&self, other: &Self) -> bool {
+    self.get() == other.get()
+  }
+}
+
+impl std::fmt::Debug for Requested {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    self.get().fmt(f)
+  }
+}
+
 /// Scroll position, height cache and stick-to-bottom state of a list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VirtualListState {
@@ -128,6 +181,8 @@ pub struct VirtualListState {
   /// The list follows its end (`stick_to_bottom`), so detaching from it
   /// offers the "jump to latest" pill.
   follows: bool,
+  /// Where dragging the scrollbar put the view, for the next layout.
+  requested: Requested,
 }
 
 impl Default for VirtualListState {
@@ -146,6 +201,7 @@ impl Default for VirtualListState {
       seen: 0,
       animated: false,
       follows: true,
+      requested: Requested::default(),
     }
   }
 }
@@ -205,6 +261,8 @@ impl VirtualListState {
   /// Scrolls by `dy` pixels (positive towards the end). Scrolling up
   /// detaches from the bottom; reaching the end re-attaches.
   pub fn scroll_by(&mut self, dy: f32) {
+    let base = self.requested.take().unwrap_or(self.target_y);
+    self.target_y = base;
     let max = self.max_scroll();
     self.target_y = (self.target_y + dy).clamp(0.0, max);
     self.stuck = self.target_y >= max - 1.0;
@@ -215,6 +273,7 @@ impl VirtualListState {
 
   /// Scrolls so item `i` is at the top of the viewport.
   pub fn scroll_to_item(&mut self, i: usize, spacing: f32, padding: f32) {
+    self.requested.set(None);
     let top =
       padding + self.heights.iter().take(i).map(|h| h + spacing).sum::<f32>();
     let max = self.max_scroll();
@@ -227,6 +286,7 @@ impl VirtualListState {
 
   /// Re-attaches to the bottom (what the "jump to latest" pill does).
   pub fn jump_to_latest(&mut self) {
+    self.requested.set(None);
     self.stuck = true;
     self.target_y = self.max_scroll();
     if !self.animated {
@@ -253,6 +313,19 @@ impl VirtualListState {
   /// that never follows its end (a diff, a document) has no pill.
   pub fn shows_jump(&self) -> bool {
     self.follows && !self.stuck && self.max_scroll() - self.scroll_y > 2.0
+  }
+
+  /// Asks for offset `y` at the next layout, through a shared
+  /// reference: dragging the scrollbar. The view jumps there without
+  /// easing; reaching the end re-attaches, like the wheel.
+  pub(crate) fn request_scroll(&self, y: f32) {
+    self.requested.set(Some(y));
+  }
+
+  /// The offset the scrollbar shows: one asked for and not laid out
+  /// yet, else the current one.
+  pub(crate) fn shown_offset(&self) -> f32 {
+    self.requested.get().unwrap_or(self.scroll_y)
   }
 }
 
@@ -324,6 +397,14 @@ pub(crate) fn layout_list(widget: &mut Widget) {
   state.content_h = content;
   let max = state.max_scroll();
 
+  // The scrollbar was dragged: straight there, no easing.
+  if let Some(y) = state.requested.take() {
+    let y = y.clamp(0.0, max);
+    state.scroll_y = y;
+    state.target_y = y;
+    state.stuck = y >= max - 1.0;
+  }
+
   if *stick_to_bottom && state.stuck {
     state.scroll_y = max;
     state.target_y = max;
@@ -378,6 +459,46 @@ pub fn scroll_list(root: &mut Widget, id: &str, dy: f32) -> bool {
       state.target_y != before
     }
     _ => false,
+  }
+}
+
+/// The scrollbar of a `VirtualList` whose top-left corner is at `pos`:
+/// a strip along the right edge, as wide as the scrollbar gutter. None
+/// when everything fits, or the thumb color is transparent.
+pub(crate) fn list_bar(
+  widget: &Widget,
+  pos: Vec2,
+) -> Option<crate::scrollbar::Bar> {
+  let Widget::VirtualList { id, style, bounds, state, .. } = widget else {
+    return None;
+  };
+  if state.max_scroll() <= 0.0 || style.scrollbar_color.3 <= 0.0 {
+    return None;
+  }
+  Some(crate::scrollbar::Bar {
+    id: id.clone(),
+    owner: crate::scrollbar::Owner::List,
+    axis: crate::scrollbar::Axis::Vertical,
+    track_pos: pos + Vec2::new(bounds.width - LIST_SCROLLBAR_GUTTER, 4.0),
+    track_size: Vec2::new(LIST_SCROLLBAR_GUTTER, bounds.height - 8.0),
+    viewport: state.viewport_h,
+    content: state.content_h,
+    offset: state.shown_offset(),
+  })
+}
+
+/// Asks list `id` for offset `y` at its next layout (the scrollbar was
+/// dragged).
+pub(crate) fn request_list_scroll(
+  root: &Widget,
+  interaction: &InteractionState,
+  id: &str,
+  y: f32,
+) {
+  if let Some((Widget::VirtualList { state, .. }, _)) =
+    list_by_id(root, interaction, id)
+  {
+    state.request_scroll(y);
   }
 }
 
@@ -481,14 +602,13 @@ pub(crate) fn render_list(widget: &Widget, ctx: &mut RenderContext) {
   ctx.selection_scope = old_scope;
   ctx.offset = old;
 
-  let max = state.max_scroll();
-  if max > 0.0 && style.scrollbar_color.3 > 0.0 {
-    let track = size.y - 8.0;
-    let thumb =
-      (track * state.viewport_h / state.content_h).max(24.0).min(track);
-    let y = pos.y + 4.0 + (track - thumb) * (state.scroll_y / max);
-    let x = pos.x + size.x - LIST_SCROLLBAR_GUTTER * 0.5 - 2.0;
-    paint::fill_rect(ctx, x, y, 4.0, thumb, style.scrollbar_color, 2.0);
+  if let Some(bar) = list_bar(widget, pos) {
+    let look = crate::scrollbar::Look {
+      rest: 4.0,
+      wide: 8.0,
+      middle: LIST_SCROLLBAR_GUTTER * 0.5,
+    };
+    crate::scrollbar::draw(ctx, &bar, style.scrollbar_color, look);
   }
 
   if state.shows_jump() {

@@ -2,7 +2,8 @@
 //!
 //! [`cursor_icon_at`] answers "which cursor should the window show here":
 //! an I-beam over text fields and selectable text, a pointing hand over
-//! links, buttons and tabs, and the default arrow elsewhere. Call it on
+//! links, buttons and tabs, and the default arrow elsewhere (scrollbars
+//! included). Call it on
 //! every mouse move and hand the result to the window
 //! (`GloomyWindow::set_cursor_icon`, which ignores repeats).
 
@@ -22,7 +23,10 @@ fn dragging_selection(interaction: &InteractionState) -> bool {
 }
 
 fn icon_for(widget: &Widget, action: &str) -> CursorIcon {
-  if action == SCRIM_ACTION || action == CARD_ACTION {
+  if action == SCRIM_ACTION
+    || action == CARD_ACTION
+    || crate::scrollbar::parse_action(action).is_some()
+  {
     return CursorIcon::Default;
   }
   match widget {
@@ -38,13 +42,16 @@ fn icon_for(widget: &Widget, action: &str) -> CursorIcon {
 /// `overlay` is the overlay layer (dialogs, toasts, menus), if one is
 /// shown; it is checked first, as for hit testing. While a text
 /// selection is being dragged the I-beam stays, wherever the pointer
-/// goes.
+/// goes; while a scrollbar is held, the arrow does.
 pub fn cursor_icon_at(
   root: &Widget,
   overlay: Option<&Widget>,
   interaction: &InteractionState,
   pos: Vec2,
 ) -> CursorIcon {
+  if crate::scrollbar::is_dragging(interaction) {
+    return CursorIcon::Default;
+  }
   if dragging_selection(interaction) {
     return CursorIcon::Text;
   }

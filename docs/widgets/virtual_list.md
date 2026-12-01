@@ -50,6 +50,7 @@ Because layout needs it, the list's scroll state lives in the widget (`state`), 
 ## Input
 
 - Mouse wheel: `text_area::scroll_at(&mut ui, &mut interaction, pos, Vec2::new(0.0, dy))` scrolls the innermost list (or text area, or scrollable container) under the pointer. Positive `dy` moves towards the end.
+- Scrollbar: the thumb in the gutter can be dragged and the track pressed to page, through `text_area::handle_pointer_event`; the thumb's size and position come from the whole list (`state.content_height()`), at least 24 px long however many items there are. See [Scrollbars](scrollbar.md).
 - The pill: `hit_test` reports `virtual_list::jump_action(id)` (`"{id}:jump_to_latest"`) over it; put that in `interaction.clicked_id` and call `handle_interactions`, as for other widgets, or call `state.jump_to_latest()` directly.
 - Other calls on `VirtualListState`: `scroll_by(dy)`, `scroll_to_item(i, spacing, padding)`, `at_bottom()`, `max_scroll()`, `visible_range()`, `item_height(i)`.
 - Hit testing, text fields and pointer events reach widgets inside visible items.

@@ -807,15 +807,10 @@ pub fn render_widget(widget: &Widget, ctx: &mut RenderContext) {
       let mut pushed_scissor = false;
 
       if *scrollable {
-        let scroll = if let Some(wid) = id {
-          ctx
-            .interaction
-            .and_then(|i| i.scroll_offsets.get(wid))
-            .copied()
-            .unwrap_or(Vec2::ZERO)
-        } else {
-          Vec2::ZERO
-        };
+        // Within what the content allows, like the wheel and the
+        // scrollbar.
+        let scroll =
+          crate::scrollbar::container_offset(widget, ctx.interaction);
 
         child_offset = pos - scroll;
 
@@ -837,6 +832,8 @@ pub fn render_widget(widget: &Widget, ctx: &mut RenderContext) {
       ctx.offset = old_offset;
 
       if pushed_scissor {
+        // The scrollbars over the content, clipped with it.
+        crate::scrollbar::draw_container_bars(ctx, widget, pos);
         ctx.pop_scissor();
       }
 
@@ -2936,6 +2933,7 @@ fn render_layer_group(
   draw: impl FnOnce(&mut RenderContext),
 ) {
   renderer.begin_layer_group();
+  renderer.note_interaction(interaction);
   let size = renderer.size();
   let scale_factor = renderer.scale_factor;
   let mut deferred_draws: Vec<DeferredDraw> = Vec::new();
@@ -3014,6 +3012,7 @@ pub fn render_ui_with_state(
   // The tree gets layers above everything drawn before it this frame;
   // `deferred_draws` go on its floating layer.
   renderer.begin_layer_group();
+  renderer.note_interaction(interaction);
   let size = renderer.size();
   let surface_width = size.x as u32;
   let surface_height = size.y as u32;
@@ -3069,6 +3068,13 @@ pub fn hit_test<'a>(
         {
           return None;
         }
+        // The scrollbars lie over the content.
+        let pos = Vec2::new(bounds.x, bounds.y);
+        for bar in crate::scrollbar::bars_of(widget, pos, interaction) {
+          if bar.contains(point) {
+            return Some(HitTestResult { widget, action: bar.action() });
+          }
+        }
       }
 
       // Transform point to local space, following a moved container.
@@ -3080,13 +3086,7 @@ pub fn hit_test<'a>(
 
       // Apply scroll offset
       if *scrollable {
-        if let Some(state) = interaction {
-          if let Some(wid) = id {
-            if let Some(scroll) = state.scroll_offsets.get(wid) {
-              local_point += *scroll;
-            }
-          }
-        }
+        local_point += crate::scrollbar::container_offset(widget, interaction);
       }
 
       // Check children in reverse order (top to bottom)
@@ -3115,6 +3115,12 @@ pub fn hit_test<'a>(
         && point.y >= bounds.y
         && point.y <= bounds.y + bounds.height
       {
+        let pos = Vec2::new(bounds.x, bounds.y);
+        for bar in crate::scrollbar::bars_of(widget, pos, interaction) {
+          if bar.contains(point) {
+            return Some(HitTestResult { widget, action: bar.action() });
+          }
+        }
         Some(HitTestResult { widget, action: id.clone() })
       } else {
         None
@@ -3149,6 +3155,12 @@ pub fn hit_test<'a>(
             widget,
             action: crate::virtual_list::jump_action(id),
           });
+        }
+      }
+      let pos = Vec2::new(bounds.x, bounds.y);
+      if let Some(bar) = crate::virtual_list::list_bar(widget, pos) {
+        if bar.contains(point) {
+          return Some(HitTestResult { widget, action: bar.action() });
         }
       }
       for i in state.visible_range().rev() {
@@ -3763,6 +3775,8 @@ pub fn handle_interactions(
   offset: Vec2,
 ) -> bool {
   let mut changed = false;
+  // Taken before the match borrows the children.
+  let container_scroll = crate::scrollbar::container_offset(widget, Some(ctx));
 
   match widget {
     Widget::Tab { id: wid, selected, tabs, .. } => {
@@ -3789,19 +3803,9 @@ pub fn handle_interactions(
       }
     }
 
-    Widget::Container {
-      children, bounds, padding, id, scrollable, ..
-    } => {
+    Widget::Container { children, bounds, .. } => {
       let my_pos = offset + Vec2::new(bounds.x, bounds.y);
-
-      let scroll_off = if *scrollable {
-        id.as_ref()
-          .and_then(|i| ctx.scroll_offsets.get(i))
-          .copied()
-          .unwrap_or(Vec2::ZERO)
-      } else {
-        Vec2::ZERO
-      };
+      let scroll_off = container_scroll;
 
       // Layout engine bounds include padding for children positioning.
       // Render logic: pos - scroll.

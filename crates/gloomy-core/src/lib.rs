@@ -36,6 +36,7 @@ pub mod primitives;
 pub mod rect;
 pub mod renderer;
 pub mod rich_text;
+pub mod scrollbar;
 pub mod spinner;
 pub mod style;
 pub mod style_context;

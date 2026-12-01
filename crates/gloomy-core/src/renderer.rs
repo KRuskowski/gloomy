@@ -43,6 +43,11 @@ pub struct GloomyRenderer {
   spinner_style: crate::spinner::SpinnerStyle,
   /// Spinners the last frame drew.
   spinners_drawn: usize,
+  /// When a held scrollbar track pages again, as seen by the trees
+  /// drawn in this frame so far.
+  scroll_repeat: Option<std::time::Instant>,
+  /// The same for the last frame (`scroll_repeat_at`).
+  scroll_repeat_last: Option<std::time::Instant>,
 }
 
 /// The two layers of a widget tree: the tree itself, and its floating
@@ -120,6 +125,8 @@ impl GloomyRenderer {
       reduced_motion: crate::animation::reduced_motion_from_env(),
       spinner_style: Default::default(),
       spinners_drawn: 0,
+      scroll_repeat: None,
+      scroll_repeat_last: None,
     }
   }
 
@@ -164,6 +171,25 @@ impl GloomyRenderer {
   /// the window or their clip rectangle (scrolled away) do not count.
   pub fn spinners_drawn(&self) -> usize {
     self.spinners_drawn
+  }
+
+  /// When the last frame wants the pointer position sent again: a
+  /// scrollbar's track is held, and paging repeats then (see
+  /// [`scrollbar::next_repeat`](crate::scrollbar::next_repeat)).
+  /// `gloomy-app` sends it to the cursor callback at that time.
+  pub fn scroll_repeat_at(&self) -> Option<std::time::Instant> {
+    self.scroll_repeat_last
+  }
+
+  /// Notes a tree drawn with `interaction` for
+  /// [`scroll_repeat_at`](Self::scroll_repeat_at).
+  pub(crate) fn note_interaction(
+    &mut self,
+    interaction: Option<&crate::interaction::InteractionState>,
+  ) {
+    if let Some(t) = interaction.and_then(crate::scrollbar::next_repeat) {
+      self.scroll_repeat = Some(self.scroll_repeat.map_or(t, |r| r.min(t)));
+    }
   }
 
   /// Whether the last frame drew a spinner that turns, so the window
@@ -394,6 +420,7 @@ impl GloomyRenderer {
     // The rings of the spinners in that text, with the other shapes of
     // their layers.
     self.spinners_drawn = self.draw_spinners();
+    self.scroll_repeat_last = self.scroll_repeat.take();
     if self.spinners_drawn > 0 {
       self.primitives.prepare(device, queue);
     }

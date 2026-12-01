@@ -13,8 +13,8 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-gloomy-core = { path = "../gloomy-core", version = "0.3.2" }
-gloomy-app = { path = "../gloomy-app", version = "0.3.2" }
+gloomy-core = { path = "../gloomy-core", version = "0.3.3" }
+gloomy-app = { path = "../gloomy-app", version = "0.3.3" }
 log = "0.4"
 env_logger = "0.10"
 ron = "0.8"

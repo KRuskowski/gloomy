@@ -2,6 +2,23 @@
 
 All notable changes to Gloomy are listed here, newest first. Entries marked **Breaking** need changes in programs that use Gloomy.
 
+## 0.3.3 - 2026-12-01
+
+### Added
+
+- Scrollbars can be dragged, as in any desktop program. Grab the handle (the thumb) of a scrolling area, a long list or a text box and move it: the content follows, in proportion to how far you move it. The drag keeps going when the mouse leaves the scrollbar or the window, and ends when you let go of the button, wherever that is; past the ends the content stops at its beginning or its end. Until now the handle only showed where you were.
+- A click on the scrollbar beside the handle moves the content by a page towards the click. Holding the button down keeps paging, after a short pause, until the handle reaches the mouse.
+- A scrollbar shows when the mouse is over it: the handle gets thicker and a faint track appears along the whole bar. While it is being dragged it is drawn brighter still. At rest it stays as thin as before.
+- Scrolling areas made of ordinary containers now show a scrollbar too, when what they hold does not fit, both up and down and sideways.
+- The handle is never shorter than 24 pixels, so it stays easy to grab even in a list of thousands of entries, and its size and place always reflect the whole list, not only the part on screen.
+- Scrollbars work at every zoom: they grow with the window's zoom, and a click lands on the bar that is drawn under the mouse.
+
+### Changed
+
+- The mouse wheel stops at the end of a scrolling container's content instead of scrolling on into empty space; the wheel, dragging and programs that set a scroll position themselves all keep to the same limits.
+- The mouse pointer stays an arrow over scrollbars and while one is dragged.
+- The handle of a text box's scrollbar is at least 24 pixels long (it was 16), like the others.
+
 ## 0.3.2 - 2026-11-30
 
 ### Added

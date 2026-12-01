@@ -13,7 +13,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-gloomy-core = { path = "../gloomy-core", version = "0.3.2" }
+gloomy-core = { path = "../gloomy-core", version = "0.3.3" }
 wgpu.workspace = true
 winit.workspace = true
 pollster.workspace = true
